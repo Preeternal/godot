@@ -57,16 +57,11 @@
 #include <cfloat> // FLT_EPSILON
 
 #ifndef NAVIGATION_3D_DISABLED
-Callable CSGShape3D::_navmesh_source_geometry_parsing_callback;
-RID CSGShape3D::_navmesh_source_geometry_parser;
-
 void CSGShape3D::navmesh_parse_init() {
-	ERR_FAIL_NULL(NavigationServer3D::get_singleton());
-	if (!_navmesh_source_geometry_parser.is_valid()) {
-		_navmesh_source_geometry_parsing_callback = callable_mp_static(&CSGShape3D::navmesh_parse_source_geometry);
-		_navmesh_source_geometry_parser = NavigationServer3D::get_singleton()->source_geometry_parser_create();
-		NavigationServer3D::get_singleton()->source_geometry_parser_set_callback(_navmesh_source_geometry_parser, _navmesh_source_geometry_parsing_callback);
-	}
+	NavigationServer3D *server = NavigationServer3D::get_singleton();
+	ERR_FAIL_NULL(server);
+	const RID parser = server->source_geometry_parser_create();
+	server->source_geometry_parser_set_callback(parser, callable_mp_static(&CSGShape3D::navmesh_parse_source_geometry));
 }
 
 void CSGShape3D::navmesh_parse_source_geometry(const Ref<NavigationMesh> &p_navigation_mesh, Ref<NavigationMeshSourceGeometryData3D> p_source_geometry_data, Node *p_node) {

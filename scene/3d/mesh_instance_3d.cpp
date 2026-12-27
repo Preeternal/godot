@@ -51,11 +51,6 @@
 
 #include <cfloat> // FLT_EPSILON
 
-#ifndef NAVIGATION_3D_DISABLED
-Callable MeshInstance3D::_navmesh_source_geometry_parsing_callback;
-RID MeshInstance3D::_navmesh_source_geometry_parser;
-#endif // NAVIGATION_3D_DISABLED
-
 bool MeshInstance3D::_set(const StringName &p_name, const Variant &p_value) {
 	//this is not _too_ bad performance wise, really. it only arrives here if the property was not set anywhere else.
 	//add to it that it's probably found on first call to _set anyway.
@@ -874,12 +869,10 @@ Ref<TriangleMesh> MeshInstance3D::generate_triangle_mesh() const {
 
 #ifndef NAVIGATION_3D_DISABLED
 void MeshInstance3D::navmesh_parse_init() {
-	ERR_FAIL_NULL(NavigationServer3D::get_singleton());
-	if (!_navmesh_source_geometry_parser.is_valid()) {
-		_navmesh_source_geometry_parsing_callback = callable_mp_static(&MeshInstance3D::navmesh_parse_source_geometry);
-		_navmesh_source_geometry_parser = NavigationServer3D::get_singleton()->source_geometry_parser_create();
-		NavigationServer3D::get_singleton()->source_geometry_parser_set_callback(_navmesh_source_geometry_parser, _navmesh_source_geometry_parsing_callback);
-	}
+	NavigationServer3D *server = NavigationServer3D::get_singleton();
+	ERR_FAIL_NULL(server);
+	const RID parser = server->source_geometry_parser_create();
+	server->source_geometry_parser_set_callback(parser, callable_mp_static(&MeshInstance3D::navmesh_parse_source_geometry));
 }
 
 void MeshInstance3D::navmesh_parse_source_geometry(const Ref<NavigationMesh> &p_navigation_mesh, Ref<NavigationMeshSourceGeometryData3D> p_source_geometry_data, Node *p_node) {

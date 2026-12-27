@@ -41,9 +41,6 @@
 #include "scene/resources/2d/navigation_mesh_source_geometry_data_2d.h"
 #include "scene/resources/2d/navigation_polygon.h"
 #include "servers/navigation_2d/navigation_server_2d.h"
-
-Callable Polygon2D::_navmesh_source_geometry_parsing_callback;
-RID Polygon2D::_navmesh_source_geometry_parser;
 #endif // NAVIGATION_2D_DISABLED
 
 #ifdef DEBUG_ENABLED
@@ -639,12 +636,10 @@ NodePath Polygon2D::get_skeleton() const {
 
 #ifndef NAVIGATION_2D_DISABLED
 void Polygon2D::navmesh_parse_init() {
-	ERR_FAIL_NULL(NavigationServer2D::get_singleton());
-	if (!_navmesh_source_geometry_parser.is_valid()) {
-		_navmesh_source_geometry_parsing_callback = callable_mp_static(&Polygon2D::navmesh_parse_source_geometry);
-		_navmesh_source_geometry_parser = NavigationServer2D::get_singleton()->source_geometry_parser_create();
-		NavigationServer2D::get_singleton()->source_geometry_parser_set_callback(_navmesh_source_geometry_parser, _navmesh_source_geometry_parsing_callback);
-	}
+	NavigationServer2D *server = NavigationServer2D::get_singleton();
+	ERR_FAIL_NULL(server);
+	const RID parser = server->source_geometry_parser_create();
+	server->source_geometry_parser_set_callback(parser, callable_mp_static(&Polygon2D::navmesh_parse_source_geometry));
 }
 
 void Polygon2D::navmesh_parse_source_geometry(const Ref<NavigationPolygon> &p_navigation_mesh, Ref<NavigationMeshSourceGeometryData2D> p_source_geometry_data, Node *p_node) {

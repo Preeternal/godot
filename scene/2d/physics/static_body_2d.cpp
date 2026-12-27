@@ -46,9 +46,6 @@
 #include "servers/navigation_2d/navigation_server_2d.h"
 #endif // NAVIGATION_2D_DISABLED
 
-Callable StaticBody2D::_navmesh_source_geometry_parsing_callback;
-RID StaticBody2D::_navmesh_source_geometry_parser;
-
 void StaticBody2D::set_constant_linear_velocity(const Vector2 &p_vel) {
 	constant_linear_velocity = p_vel;
 
@@ -98,12 +95,10 @@ void StaticBody2D::_reload_physics_characteristics() {
 
 #ifndef NAVIGATION_2D_DISABLED
 void StaticBody2D::navmesh_parse_init() {
-	ERR_FAIL_NULL(NavigationServer2D::get_singleton());
-	if (!_navmesh_source_geometry_parser.is_valid()) {
-		_navmesh_source_geometry_parsing_callback = callable_mp_static(&StaticBody2D::navmesh_parse_source_geometry);
-		_navmesh_source_geometry_parser = NavigationServer2D::get_singleton()->source_geometry_parser_create();
-		NavigationServer2D::get_singleton()->source_geometry_parser_set_callback(_navmesh_source_geometry_parser, _navmesh_source_geometry_parsing_callback);
-	}
+	NavigationServer2D *server = NavigationServer2D::get_singleton();
+	ERR_FAIL_NULL(server);
+	const RID parser = server->source_geometry_parser_create();
+	server->source_geometry_parser_set_callback(parser, callable_mp_static(&StaticBody2D::navmesh_parse_source_geometry));
 }
 
 void StaticBody2D::navmesh_parse_source_geometry(const Ref<NavigationPolygon> &p_navigation_mesh, Ref<NavigationMeshSourceGeometryData2D> p_source_geometry_data, Node *p_node) {
