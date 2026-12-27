@@ -16,6 +16,22 @@ be exported with one click to a number of platforms, including the major desktop
 platforms (Linux, macOS, Windows), mobile platforms (Android, iOS), as well as
 Web-based platforms and [consoles](https://godotengine.org/consoles).
 
+## Embedding Godot on Android and iOS
+
+This fork builds on [Godot Engine](https://github.com/godotengine/godot) and
+[Migeran’s LibGodot](https://github.com/migeran/libgodot). The 4.7 branch
+adapts that work for mobile apps that control the engine lifecycle and render
+Godot content into native views.
+
+| Branch | Godot base | Status |
+| --- | --- | --- |
+| `preeternal-stable` | Currently `4.7.2-stable` | Follows the stable release of this fork |
+| `libgodot-4.7` | `4.7.2-stable` | Includes the mobile embedding changes |
+| `libgodot-4.8` | `4.8-stable` | Upstream engine source only so far. The mobile port is pending. |
+
+To build the SDK, start with [Preeternal/libgodot](https://github.com/Preeternal/libgodot/tree/libgodot_47).
+Its build scripts use the engine and `godot-cpp` revisions pinned in that repository.
+
 ## Free, open source and community-driven
 
 Godot is completely free and open source under the very permissive [MIT license](https://godotengine.org/license).
@@ -63,8 +79,8 @@ It is maintained by the Godot community in its own [GitHub repository](https://g
 The [class reference](https://docs.godotengine.org/en/latest/classes/)
 is also accessible from the Godot editor.
 
-We also maintain official demos in their own [GitHub repository](https://github.com/godotengine/godot-demo-projects)
-as well as the [Asset Store](https://store.godotengine.org/).
+The Godot community also maintains [official demos](https://github.com/godotengine/godot-demo-projects)
+and the [Asset Store](https://store.godotengine.org/).
 
 There are also a number of other
 [learning resources](https://docs.godotengine.org/en/latest/community/tutorials.html)
