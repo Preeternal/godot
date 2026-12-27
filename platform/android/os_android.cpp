@@ -32,6 +32,7 @@
 
 #include "dir_access_jandroid.h"
 #include "display_server_android.h"
+#include "display_server_embedded_android.h"
 #include "file_access_filesystem_jandroid.h"
 #include "java_godot_io_wrapper.h"
 #include "java_godot_wrapper.h"
@@ -973,6 +974,11 @@ OS_Android::OS_Android(GodotJavaWrapper *p_godot_java, GodotIOJavaWrapper *p_god
 	if (godot_java) {
 		DisplayServerAndroid::register_android_driver();
 	}
+#if defined(LIBGODOT_ENABLED) && defined(GLES3_ENABLED)
+	else {
+		DisplayServerEmbeddedAndroid::register_driver();
+	}
+#endif
 }
 
 Error OS_Android::execute(const String &p_path, const List<String> &p_arguments, String *r_pipe, int *r_exitcode, bool read_stderr, Mutex *p_pipe_mutex, bool p_open_console) {

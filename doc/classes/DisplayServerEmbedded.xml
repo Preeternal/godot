@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DisplayServerEmbedded" inherits="DisplayServer" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Display server for windows supplied by an embedding application.
+	</brief_description>
+	<description>
+		An Android LibGodot host selects the [code]embedded[/code] display driver with [code]opengl3[/code]. Supply the main surface before [method GodotInstance.start]. Use [method Window.set_native_surface] for additional windows. Call these methods on the Godot main thread.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="detach_native_surface">
+			<return type="bool" />
+			<param index="0" name="window_id" type="int" />
+			<description>
+				Stops drawing to the window and waits for the rendering thread to detach its surface. Returns [code]true[/code] on success, including a repeated detach of the same window. Returns [code]false[/code] for an unknown ID or a failed detach. After a failure, keep the native resources valid until a retry succeeds or the engine shuts down.
+			</description>
+		</method>
+		<method name="get_singleton" qualifiers="static">
+			<return type="DisplayServerEmbedded" />
+			<description>
+				Returns the active embedded display server, or [code]null[/code] if no embedded display server is running.
+			</description>
+		</method>
+		<method name="resize_window">
+			<return type="void" />
+			<param index="0" name="size" type="Vector2i" />
+			<param index="1" name="id" type="int" />
+			<description>
+				Reports the new size in pixels of the host window identified by [param id]. Ignores nonpositive dimensions and windows that have started detaching.
+			</description>
+		</method>
+		<method name="set_native_surface" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="native_surface" type="RenderingNativeSurface" />
+			<description>
+				Provides the main window surface for the next embedded display server initialization. Pass [code]null[/code] to clear the pending surface before startup. To release an active window, use [method detach_native_surface].
+			</description>
+		</method>
+	</methods>
+</class>

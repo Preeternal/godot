@@ -131,6 +131,12 @@
 				Returns layout direction and text writing direction.
 			</description>
 		</method>
+		<method name="get_native_surface">
+			<return type="RenderingNativeSurface" />
+			<description>
+				Returns the host surface assigned through [method set_native_surface], or [code]null[/code] if none is assigned or attachment failed.
+			</description>
+		</method>
 		<method name="get_output_max_linear_value" qualifiers="const">
 			<return type="float" />
 			<description>
@@ -625,6 +631,13 @@
 			<param index="0" name="direction" type="int" enum="Window.LayoutDirection" />
 			<description>
 				Sets layout direction and text writing direction. Right-to-left layouts are necessary for certain languages (e.g. Arabic and Hebrew).
+			</description>
+		</method>
+		<method name="set_native_surface">
+			<return type="void" />
+			<param index="0" name="native_surface" type="RenderingNativeSurface" />
+			<description>
+				Assigns a host surface to a child window running under [DisplayServerEmbedded]. Pass [code]null[/code] to clear it. If detaching the old surface fails, the window keeps its reference and does not attach a replacement. Call this method on the Godot main thread.
 			</description>
 		</method>
 		<method name="set_taskbar_progress_state">

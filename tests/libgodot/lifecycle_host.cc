@@ -94,14 +94,14 @@ static GDExtensionBool reject_host(GDExtensionInterfaceGetProcAddress, GDExtensi
 	return false;
 }
 
-static GDExtensionMethodBindPtr method(const char *p_name, GDExtensionInt p_hash) {
+static GDExtensionMethodBindPtr method(const char *p_name, GDExtensionInt p_hash, const char *p_class = "GodotInstance") {
 	auto new_name = reinterpret_cast<GDExtensionInterfaceStringNameNewWithUtf8Chars>(get_proc("string_name_new_with_utf8_chars"));
 	auto get_destructor = reinterpret_cast<GDExtensionInterfaceVariantGetPtrDestructor>(get_proc("variant_get_ptr_destructor"));
 	auto get_method = reinterpret_cast<GDExtensionInterfaceClassdbGetMethodBind>(get_proc("classdb_get_method_bind"));
 	check(new_name && get_destructor && get_method, "resolve public interfaces");
 	alignas(void *) unsigned char class_name[sizeof(void *)] = {};
 	alignas(void *) unsigned char method_name[sizeof(void *)] = {};
-	new_name(class_name, "GodotInstance");
+	new_name(class_name, p_class);
 	new_name(method_name, p_name);
 	GDExtensionMethodBindPtr result = get_method(class_name, method_name, p_hash);
 	auto destroy_name = get_destructor(GDEXTENSION_VARIANT_TYPE_STRING_NAME);
@@ -175,6 +175,11 @@ int main(int p_argc, char **p_argv) {
 		check(!expected_error.load(), "duplicate create error");
 		auto ptrcall = reinterpret_cast<GDExtensionInterfaceObjectMethodBindPtrcall>(get_proc("object_method_bind_ptrcall"));
 		check(ptrcall, "resolve ptrcall");
+		// Android hosts must be able to supply a window at CORE, before start().
+		auto set_surface = method("set_native_surface", 2894024005, "DisplayServerEmbedded");
+		method("create", 2917955269, "RenderingNativeSurfaceAndroid");
+		const GDExtensionConstTypePtr surface_args[] = { nullptr };
+		ptrcall(set_surface, nullptr, surface_args, nullptr);
 		auto iteration = method("iteration", 2240911060);
 		auto is_started = method("is_started", 2240911060);
 		auto stop_method = method("stop", 3218959716);

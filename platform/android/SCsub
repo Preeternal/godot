@@ -38,6 +38,8 @@ android_files = [
 
 if env["library_type"] == "shared_library":
     android_files.append("libgodot_android.cpp")
+    if env["opengl3"]:
+        android_files.append("display_server_embedded_android.cpp")
 
 env_android = env.Clone()
 

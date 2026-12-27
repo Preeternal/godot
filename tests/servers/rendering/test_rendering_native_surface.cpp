@@ -32,7 +32,14 @@
 
 TEST_FORCE_LINK(test_rendering_native_surface)
 
+#include "core/input/input.h"
+#include "core/input/input_event.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "servers/display/display_server_embedded.h"
+#include "servers/rendering/rendering_server.h"
 
 #include "platform/android/api/rendering_native_surface_android.h"
 
@@ -60,3 +67,177 @@ TEST_CASE("[RenderingNativeSurface] Android host bindings") {
 	CHECK(RenderingNativeSurfaceAndroid::create(1, 640, 480).is_null());
 #endif
 }
+
+namespace TestEmbeddedDisplay {
+
+class Surface : public RenderingNativeSurface {
+	int handle = 0;
+
+public:
+	void *get_native_id() const override { return const_cast<int *>(&handle); }
+};
+
+class Server : public DisplayServerEmbedded {
+public:
+	bool fail_attach = false;
+	bool fail_detach = false;
+	int detach_count = 0;
+	int completed = 0;
+	bool stopped = false;
+	int resize_count = 0;
+	int touches = 0;
+
+	Error start() { return initialize(); }
+	bool _attach_window(int p_id, const Ref<RenderingNativeSurface> &p_surface, Size2i &r_size) override {
+		r_size = Size2i(640, 480);
+		return !fail_attach;
+	}
+	bool _detach_window(int p_id) override {
+		CHECK(RS::get_singleton()->is_on_render_thread());
+		detach_count++;
+		return !fail_detach;
+	}
+	void on_detach(bool p_complete) {
+		if (p_complete) {
+			completed++;
+		} else {
+			stopped = true;
+		}
+	}
+	void on_resize(Rect2i p_rect) {
+		CHECK(p_rect.size == window_get_size(1));
+		resize_count++;
+	}
+	void on_input(const Ref<InputEvent> &p_event) {
+		if (Object::cast_to<InputEventScreenTouch>(p_event.ptr())) {
+			touches++;
+		}
+	}
+};
+
+TEST_CASE("[DisplayServerEmbedded] Startup consumes the host surface even on failure") {
+	CHECK(ClassDB::is_parent_class("DisplayServerEmbedded", "DisplayServer"));
+	REQUIRE(ClassDB::get_method("DisplayServerEmbedded", "set_native_surface") != nullptr);
+	CHECK(ClassDB::get_method("DisplayServerEmbedded", "set_native_surface")->is_static());
+	CHECK(ClassDB::get_method("Window", "set_native_surface") != nullptr);
+	CHECK(ClassDB::get_method("Window", "get_native_surface") != nullptr);
+	Ref<Surface> surface;
+	surface.instantiate();
+	DisplayServerEmbedded::set_native_surface(surface);
+	CHECK(surface->get_reference_count() == 2);
+	Server *server = memnew(Server);
+	server->fail_attach = true;
+	CHECK(server->start() == ERR_CANT_CREATE);
+	CHECK(surface->get_reference_count() == 1);
+	CHECK(server->get_window_list().is_empty());
+	memdelete(server);
+	server = memnew(Server);
+	CHECK(server->start() == ERR_CANT_CREATE);
+	memdelete(server);
+}
+
+TEST_CASE("[DisplayServerEmbedded] Resize, failed detach, retry and stale window ID") {
+	memnew(Input);
+	Ref<Surface> main_surface;
+	main_surface.instantiate();
+	DisplayServerEmbedded::set_native_surface(main_surface);
+	Server *server = memnew(Server);
+	REQUIRE(server->start() == OK);
+	CHECK(DisplayServerEmbedded::get_singleton() == server);
+	CHECK(server->window_get_size() == Size2i(640, 480));
+	CHECK(server->create_native_window(main_surface) == DisplayServerEnums::INVALID_WINDOW_ID);
+	Ref<Surface> child;
+	child.instantiate();
+	REQUIRE(server->create_native_window(child) == 1);
+	server->window_set_rect_changed_callback(callable_mp(server, &Server::on_resize), 1);
+	server->set_detach_callback(1, callable_mp(server, &Server::on_detach));
+	server->resize_window(Size2i(0, 1), 1);
+	server->resize_window(Size2i(720, 1280), 1);
+	server->resize_window(Size2i(720, 1280), 1);
+	CHECK(server->resize_count == 1);
+	CHECK(server->window_get_size() == Size2i(640, 480));
+	server->fail_detach = true;
+	CHECK_FALSE(server->detach_native_surface(1));
+	CHECK(server->stopped);
+	CHECK_FALSE(server->window_can_draw(1));
+	CHECK(server->can_any_window_draw());
+	CHECK(child->get_reference_count() == 2);
+	CHECK(server->completed == 0);
+	server->resize_window(Size2i(1, 1), 1);
+	CHECK(server->resize_count == 1);
+	server->fail_detach = false;
+	CHECK(server->detach_native_surface(1));
+	CHECK(child->get_reference_count() == 1);
+	CHECK(server->completed == 1);
+	CHECK(server->create_native_window(child) == 2);
+	CHECK(server->detach_native_surface(1));
+	CHECK_FALSE(server->detach_native_surface(int64_t(1) << 32));
+	CHECK(server->detach_count == 2);
+	server->resize_window(Size2i(1, 1), 1);
+	CHECK(server->window_get_size(2) == Size2i(640, 480));
+	CHECK(server->get_window_list().size() == 2);
+	memdelete(server);
+	CHECK(main_surface->get_reference_count() == 1);
+	CHECK(child->get_reference_count() == 1);
+}
+
+TEST_CASE("[SceneTree][DisplayServerEmbedded] Child attachment never resizes the parent on failure") {
+	// Replace the fixture's headless server while keeping its scene and dummy renderer.
+	CHECK(DisplayServerEmbedded::get_singleton() == nullptr);
+	memdelete(DisplayServer::get_singleton());
+	Ref<Surface> main_surface;
+	main_surface.instantiate();
+	DisplayServerEmbedded::set_native_surface(main_surface);
+	Server *server = memnew(Server);
+	REQUIRE(server->start() == OK);
+	Window *root = SceneTree::get_singleton()->get_root();
+	Window *window = memnew(Window);
+	root->add_child(window);
+	window->set_visible(true);
+	CHECK(window->is_embedded());
+	Ref<Surface> child;
+	child.instantiate();
+	server->fail_attach = true;
+	ERR_PRINT_OFF;
+	window->set_native_surface(child);
+	ERR_PRINT_ON;
+	CHECK(window->get_window_id() == DisplayServerEnums::INVALID_WINDOW_ID);
+	CHECK(window->get_native_surface().is_null());
+	server->fail_attach = false;
+	window->set_native_surface(child);
+	CHECK(window->get_window_id() == 1);
+	CHECK_FALSE(window->is_embedded());
+	CHECK(RS::get_singleton()->viewport_get_update_mode(window->get_viewport_rid()) == RSE::VIEWPORT_UPDATE_WHEN_VISIBLE);
+	server->resize_window(Size2i(320, 240), window->get_window_id());
+	CHECK(window->get_size() == Size2i(320, 240));
+	CHECK(server->window_get_size() == Size2i(640, 480));
+	server->window_set_input_event_callback(callable_mp(server, &Server::on_input), 1);
+	Ref<InputEventScreenTouch> touch;
+	touch.instantiate();
+	touch->set_window_id(1);
+	touch->set_pressed(true);
+	Input::get_singleton()->parse_input_event(touch);
+	server->process_events();
+	CHECK(server->touches == 1);
+	server->fail_detach = true;
+	ERR_PRINT_OFF;
+	window->set_native_surface(Ref<RenderingNativeSurface>());
+	ERR_PRINT_ON;
+	CHECK(window->get_native_surface().ptr() == child.ptr());
+	CHECK(window->get_window_id() == 1);
+	CHECK_FALSE(server->window_can_draw(1));
+	CHECK(RS::get_singleton()->viewport_get_update_mode(window->get_viewport_rid()) == RSE::VIEWPORT_UPDATE_DISABLED);
+	touch->set_pressed(false);
+	Input::get_singleton()->parse_input_event(touch);
+	server->process_events();
+	CHECK(server->touches == 1);
+	server->fail_detach = false;
+	window->set_native_surface(Ref<RenderingNativeSurface>());
+	CHECK(window->get_native_surface().is_null());
+	CHECK(window->is_embedded());
+	CHECK(RS::get_singleton()->viewport_get_update_mode(window->get_viewport_rid()) == RSE::VIEWPORT_UPDATE_WHEN_PARENT_VISIBLE);
+	CHECK(child->get_reference_count() == 1);
+	memdelete(window);
+}
+
+} // namespace TestEmbeddedDisplay

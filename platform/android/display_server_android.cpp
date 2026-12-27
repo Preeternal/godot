@@ -63,7 +63,7 @@ static bool rendering_context_global_checked = false;
 #endif
 
 DisplayServerAndroid *DisplayServerAndroid::get_singleton() {
-	return static_cast<DisplayServerAndroid *>(DisplayServer::get_singleton());
+	return Object::cast_to<DisplayServerAndroid>(DisplayServer::get_singleton());
 }
 
 bool DisplayServerAndroid::has_feature(DisplayServerEnums::Feature p_feature) const {

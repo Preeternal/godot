@@ -35,6 +35,7 @@
 #include "servers/display/display_server_enums.h"
 
 class Font;
+class RenderingNativeSurface;
 class StyleBox;
 class ThemeOwner;
 class ThemeContext;
@@ -116,6 +117,8 @@ public:
 
 private:
 	DisplayServerEnums::WindowID window_id = DisplayServerEnums::INVALID_WINDOW_ID;
+	Ref<RenderingNativeSurface> native_surface;
+	void _native_surface_detach(bool p_complete);
 	bool initialized = false;
 
 	String title;
@@ -320,6 +323,9 @@ public:
 
 	void set_initial_position(WindowInitialPosition p_initial_position);
 	WindowInitialPosition get_initial_position() const;
+
+	void set_native_surface(const Ref<RenderingNativeSurface> &p_surface);
+	Ref<RenderingNativeSurface> get_native_surface();
 
 	void set_force_native(bool p_force_native);
 	bool get_force_native() const;

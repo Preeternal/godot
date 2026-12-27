@@ -45,6 +45,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "scene/theme/theme_owner.h"
 #include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
+#include "servers/display/display_server_embedded.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/rendering/rendering_server_enums.h"
 
@@ -753,6 +754,17 @@ bool Window::is_in_edited_scene_root() const {
 
 void Window::_make_window() {
 	ERR_FAIL_COND(window_id != DisplayServerEnums::INVALID_WINDOW_ID);
+	if (native_surface.is_valid()) {
+		DisplayServerEmbedded *server = DisplayServerEmbedded::get_singleton();
+		ERR_FAIL_NULL(server);
+		window_id = server->create_native_window(native_surface);
+		ERR_FAIL_COND_MSG(window_id == DisplayServerEnums::INVALID_WINDOW_ID, "Could not attach the host surface.");
+		server->window_attach_instance_id(get_instance_id(), window_id);
+		_update_window_size();
+		_update_window_callbacks();
+		RS::get_singleton()->viewport_set_update_mode(get_viewport_rid(), RSE::VIEWPORT_UPDATE_WHEN_VISIBLE);
+		return;
+	}
 
 	if (transient && transient_to_focused) {
 		_make_transient();
@@ -817,6 +829,10 @@ void Window::_update_from_window() {
 
 void Window::_clear_window() {
 	ERR_FAIL_COND(window_id == DisplayServerEnums::INVALID_WINDOW_ID);
+	if (native_surface.is_valid()) {
+		ERR_FAIL_COND_MSG(!DisplayServerEmbedded::get_singleton()->detach_native_surface(window_id), "Could not detach the host surface.");
+		return;
+	}
 
 	bool had_focus = has_focus();
 
@@ -1108,7 +1124,7 @@ void Window::set_visible(bool p_visible) {
 				hdr_output_requested = containing_window->is_hdr_output_requested();
 				_update_viewport_for_hdr_output();
 			}
-		} else {
+		} else if (embedder) {
 			embedder->_sub_window_remove(this);
 			embedder = nullptr;
 			RS::get_singleton()->viewport_set_update_mode(get_viewport_rid(), RSE::VIEWPORT_UPDATE_DISABLED);
@@ -1506,11 +1522,66 @@ void Window::_update_viewport_size() {
 }
 
 void Window::_update_window_callbacks() {
+	if (DisplayServerEmbedded *server = DisplayServerEmbedded::get_singleton()) {
+		server->set_detach_callback(window_id, callable_mp(this, &Window::_native_surface_detach));
+	}
 	DisplayServer::get_singleton()->window_set_rect_changed_callback(callable_mp(this, &Window::_rect_changed_callback), window_id);
 	DisplayServer::get_singleton()->window_set_window_event_callback(callable_mp(this, &Window::_event_callback), window_id);
 	DisplayServer::get_singleton()->window_set_input_event_callback(callable_mp(this, &Window::_window_input), window_id);
 	DisplayServer::get_singleton()->window_set_input_text_callback(callable_mp(this, &Window::_window_input_text), window_id);
 	DisplayServer::get_singleton()->window_set_drop_files_callback(callable_mp(this, &Window::_window_drop_files), window_id);
+}
+
+void Window::_native_surface_detach(bool p_complete) {
+	if (p_complete) {
+		native_surface.unref();
+		window_id = DisplayServerEnums::INVALID_WINDOW_ID;
+		return;
+	}
+	// Visibility and tree membership already manage the viewport's active list.
+	RS::get_singleton()->viewport_set_update_mode(get_viewport_rid(), RSE::VIEWPORT_UPDATE_DISABLED);
+	RS::get_singleton()->viewport_attach_to_screen(get_viewport_rid(), Rect2i(), DisplayServerEnums::INVALID_WINDOW_ID);
+}
+
+void Window::set_native_surface(const Ref<RenderingNativeSurface> &p_surface) {
+	ERR_MAIN_THREAD_GUARD;
+	ERR_FAIL_COND(window_id == DisplayServerEnums::MAIN_WINDOW_ID);
+	ERR_FAIL_NULL(DisplayServerEmbedded::get_singleton());
+	if (p_surface == native_surface && (p_surface.is_null() || window_id != DisplayServerEnums::INVALID_WINDOW_ID)) {
+		return;
+	}
+	if (window_id != DisplayServerEnums::INVALID_WINDOW_ID) {
+		_clear_window();
+		if (window_id != DisplayServerEnums::INVALID_WINDOW_ID) {
+			return; // The old surface is still owned by the renderer.
+		}
+	}
+	if (embedder) {
+		embedder->_sub_window_remove(this);
+		embedder = nullptr;
+	}
+	native_surface = p_surface;
+	if (!is_inside_tree() || !visible) {
+		return;
+	}
+	if (native_surface.is_valid()) {
+		_make_window();
+		return;
+	}
+	embedder = get_embedder();
+	if (embedder) {
+		embedder->_sub_window_register(this);
+		RS::get_singleton()->viewport_set_update_mode(get_viewport_rid(), RSE::VIEWPORT_UPDATE_WHEN_PARENT_VISIBLE);
+		_update_window_size();
+	}
+}
+
+Ref<RenderingNativeSurface> Window::get_native_surface() {
+	// A failed attachment must not look like a live window to the host.
+	if (is_inside_tree() && visible && window_id == DisplayServerEnums::INVALID_WINDOW_ID) {
+		return Ref<RenderingNativeSurface>();
+	}
+	return native_surface;
 }
 
 void Window::set_force_native(bool p_force_native) {
@@ -1535,6 +1606,9 @@ bool Window::get_force_native() const {
 
 Viewport *Window::get_embedder() const {
 	ERR_READ_THREAD_GUARD_V(nullptr);
+	if (native_surface.is_valid()) {
+		return nullptr;
+	}
 	if (force_native && DisplayServer::get_singleton()->has_feature(DisplayServerEnums::FEATURE_SUBWINDOWS) && !is_in_edited_scene_root()) {
 		return nullptr;
 	}
@@ -3576,6 +3650,9 @@ void Window::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_embedded"), &Window::is_embedded);
 
 	ClassDB::bind_method(D_METHOD("get_contents_minimum_size"), &Window::get_contents_minimum_size);
+
+	ClassDB::bind_method(D_METHOD("set_native_surface", "native_surface"), &Window::set_native_surface);
+	ClassDB::bind_method(D_METHOD("get_native_surface"), &Window::get_native_surface);
 
 	ClassDB::bind_method(D_METHOD("set_force_native", "force_native"), &Window::set_force_native);
 	ClassDB::bind_method(D_METHOD("get_force_native"), &Window::get_force_native);

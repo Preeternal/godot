@@ -75,6 +75,7 @@
 #include "servers/camera/camera_server.h"
 #include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
+#include "servers/display/display_server_embedded.h"
 #include "servers/movie_writer/movie_writer.h"
 #include "servers/register_server_types.h"
 #include "servers/rendering/rendering_device.h"
@@ -762,6 +763,8 @@ void Main::print_help(const char *p_binary) {
 static void register_native_surface_types() {
 	GDREGISTER_ABSTRACT_CLASS(RenderingNativeSurface);
 	GDREGISTER_ABSTRACT_CLASS(RenderingNativeSurfaceAndroid);
+	GDREGISTER_ABSTRACT_CLASS(DisplayServer);
+	GDREGISTER_ABSTRACT_CLASS(DisplayServerEmbedded);
 }
 
 #ifndef TESTS_ENABLED
@@ -5368,6 +5371,9 @@ void Main::cleanup(bool p_force) {
 	if (!p_force) {
 		ERR_FAIL_COND(!_start_success);
 	}
+
+	// The host can destroy an instance before setup2() consumes its surface.
+	DisplayServerEmbedded::set_native_surface(Ref<RenderingNativeSurface>());
 
 	// Printing in the usual way can become problematic during/after cleanup.
 	CoreGlobals::print_ready = false;
