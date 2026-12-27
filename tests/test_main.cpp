@@ -57,11 +57,9 @@
 
 #ifndef NAVIGATION_2D_DISABLED
 #include "servers/navigation_2d/navigation_server_2d.h"
-#include "servers/navigation_2d/navigation_server_2d_manager.h"
 #endif // NAVIGATION_2D_DISABLED
 #ifndef NAVIGATION_3D_DISABLED
 #include "servers/navigation_3d/navigation_server_3d.h"
-#include "servers/navigation_3d/navigation_server_3d_manager.h"
 #endif // NAVIGATION_3D_DISABLED
 
 #ifndef PHYSICS_2D_DISABLED
@@ -166,18 +164,10 @@ struct GodotTestCaseListener : public doctest::IReporter {
 	PhysicsServer3D *physics_server_3d = nullptr;
 #endif // PHYSICS_3D_DISABLED
 
-#ifndef NAVIGATION_2D_DISABLED
-	NavigationServer2D *navigation_server_2d = nullptr;
-#endif // NAVIGATION_2D_DISABLED
-#ifndef NAVIGATION_3D_DISABLED
-	NavigationServer3D *navigation_server_3d = nullptr;
-#endif // NAVIGATION_3D_DISABLED
-
 	void test_case_start(const doctest::TestCaseData &p_in) override {
 		reinitialize();
 
 		String name = String(p_in.m_name);
-		[[maybe_unused]] String suite_name = String(p_in.m_test_suite);
 
 		if (name.contains("[SceneTree]") || name.contains("[Editor]")) {
 			memnew(Input);
@@ -222,15 +212,6 @@ struct GodotTestCaseListener : public doctest::IReporter {
 			physics_server_2d->init();
 #endif // PHYSICS_2D_DISABLED
 
-			ERR_PRINT_OFF;
-#ifndef NAVIGATION_3D_DISABLED
-			navigation_server_3d = NavigationServer3DManager::get_singleton()->new_default_server();
-#endif // NAVIGATION_3D_DISABLED
-#ifndef NAVIGATION_2D_DISABLED
-			navigation_server_2d = NavigationServer2DManager::get_singleton()->new_default_server();
-#endif // NAVIGATION_2D_DISABLED
-			ERR_PRINT_ON;
-
 			memnew(InputMap);
 			InputMap::get_singleton()->load_default();
 
@@ -257,26 +238,7 @@ struct GodotTestCaseListener : public doctest::IReporter {
 			AudioDriverManager::initialize(dummy_idx);
 			AudioServer *audio_server = memnew(AudioServer);
 			audio_server->init();
-			return;
 		}
-
-#ifndef NAVIGATION_3D_DISABLED
-		if (suite_name.contains("[Navigation3D]") && navigation_server_3d == nullptr) {
-			ERR_PRINT_OFF;
-			navigation_server_3d = NavigationServer3DManager::get_singleton()->new_default_server();
-			ERR_PRINT_ON;
-			return;
-		}
-#endif // NAVIGATION_3D_DISABLED
-
-#ifndef NAVIGATION_2D_DISABLED
-		if (suite_name.contains("[Navigation2D]") && navigation_server_2d == nullptr) {
-			ERR_PRINT_OFF;
-			navigation_server_2d = NavigationServer2DManager::get_singleton()->new_default_server();
-			ERR_PRINT_ON;
-			return;
-		}
-#endif // NAVIGATION_2D_DISABLED
 	}
 
 	void test_case_end(const doctest::CurrentTestCaseStats &) override {
@@ -304,18 +266,13 @@ struct GodotTestCaseListener : public doctest::IReporter {
 
 		memdelete(SceneTree::get_singleton());
 
+		// Main owns the navigation servers and their geometry parsers for the entire
+		// test run. Commit deferred RID frees before the next test inspects the maps.
 #ifndef NAVIGATION_3D_DISABLED
-		if (navigation_server_3d) {
-			memdelete(navigation_server_3d);
-			navigation_server_3d = nullptr;
-		}
+		NavigationServer3D::get_singleton()->physics_process(0.0);
 #endif // NAVIGATION_3D_DISABLED
-
 #ifndef NAVIGATION_2D_DISABLED
-		if (navigation_server_2d) {
-			memdelete(navigation_server_2d);
-			navigation_server_2d = nullptr;
-		}
+		NavigationServer2D::get_singleton()->physics_process(0.0);
 #endif // NAVIGATION_2D_DISABLED
 
 #ifndef PHYSICS_3D_DISABLED
