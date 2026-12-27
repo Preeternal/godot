@@ -31,6 +31,12 @@
 #include "jni_utils.h"
 
 #include "api/java_class_wrapper.h"
+#include "dir_access_jandroid.h"
+#include "file_access_android.h"
+#include "file_access_filesystem_jandroid.h"
+#include "java_godot_io_wrapper.h"
+#include "jni_method_bindings.h"
+#include "net_socket_android.h"
 
 // Maximum recursion depth allowed when converting variants to jobjects or vice-versa.
 #define RECURSION_DEPTH_LIMIT 64
@@ -520,48 +526,47 @@ Variant::Type get_jni_type(const String &p_type) {
 	return Variant::OBJECT;
 }
 
-void setup_android_class_loader() {
-	// Find a known class defined in the Godot package and obtain its ClassLoader.
-	// This ClassLoader will be used by jni_find_class() to locate classes at runtime
-	// in a thread-safe manner, avoiding issues with FindClass in non-main threads.
-
-	if (android_class_loader) {
-		cleanup_android_class_loader();
+GodotIOJavaWrapper *setup_android_io(JNIEnv *p_env, jobject p_asset_manager, jobject p_net_utils, jobject p_directory_access_handler, jobject p_file_access_handler, jobject p_godot_io) {
+	if (!p_asset_manager || !p_net_utils || !p_directory_access_handler || !p_file_access_handler || !p_godot_io) {
+		return nullptr;
 	}
+	GodotIOJavaWrapper *io = new GodotIOJavaWrapper(p_env, p_godot_io);
+	if (!io->get_instance() ||
+			!FileAccessAndroid::setup(p_asset_manager) ||
+			!DirAccessJAndroid::setup(p_directory_access_handler) ||
+			!FileAccessFilesystemJAndroid::setup(p_file_access_handler) ||
+			!NetSocketAndroid::setup(p_net_utils)) {
+		cleanup_android_io(io);
+		return nullptr;
+	}
+	return io;
+}
 
+void cleanup_android_io(GodotIOJavaWrapper *p_io) {
+	NetSocketAndroid::terminate();
+	FileAccessFilesystemJAndroid::terminate();
+	DirAccessJAndroid::terminate();
+	FileAccessAndroid::terminate();
+	delete p_io;
+}
+
+bool setup_android_class_loader(jobject p_host) {
+	// FindClass on an attached native thread may not see the app's classes.
+	// Both startup paths already have an object loaded by the host.
+	cleanup_android_class_loader();
 	JNIEnv *env = get_jni_env();
-	ERR_FAIL_NULL(env);
-
-	jclass known_class = env->FindClass("org/godotengine/godot/Godot");
-	ERR_FAIL_NULL(known_class);
-
-	jclass class_class = env->FindClass("java/lang/Class");
-	ERR_FAIL_NULL(class_class);
-
-	jmethodID get_class_loader_method = env->GetMethodID(class_class, "getClassLoader", "()Ljava/lang/ClassLoader;");
-	ERR_FAIL_NULL(get_class_loader_method);
-
-	jobject class_loader = env->CallObjectMethod(known_class, get_class_loader_method);
-	ERR_FAIL_NULL(class_loader);
-
-	// NOTE: Make global ref so it can be used later.
-	android_class_loader = env->NewGlobalRef(class_loader);
-	ERR_FAIL_NULL(android_class_loader);
-
-	jclass class_loader_class = env->FindClass("java/lang/ClassLoader");
-	ERR_FAIL_NULL(class_loader_class);
-
-	load_class_method = env->GetMethodID(class_loader_class, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
-	if (!load_class_method) {
-		env->DeleteGlobalRef(android_class_loader);
-		android_class_loader = nullptr;
-		ERR_FAIL_MSG("Failed to find method ID for ClassLoader::loadClass.");
+	if (!env || !p_host || env->PushLocalFrame(4) < 0) {
+		return false;
 	}
-
-	env->DeleteLocalRef(class_loader_class);
-	env->DeleteLocalRef(class_loader);
-	env->DeleteLocalRef(class_class);
-	env->DeleteLocalRef(known_class);
+	jclass host_class = env->GetObjectClass(p_host);
+	jclass class_class = host_class ? env->GetObjectClass(host_class) : nullptr;
+	jmethodID get_loader = class_class ? env->GetMethodID(class_class, "getClassLoader", "()Ljava/lang/ClassLoader;") : nullptr;
+	jobject loader = get_loader ? env->CallObjectMethod(host_class, get_loader) : nullptr;
+	if (!env->ExceptionCheck() && loader) {
+		android_class_loader = jni_bind_methods(env, loader, { { load_class_method, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;" } });
+	}
+	env->PopLocalFrame(nullptr);
+	return android_class_loader != nullptr;
 }
 
 void cleanup_android_class_loader() {

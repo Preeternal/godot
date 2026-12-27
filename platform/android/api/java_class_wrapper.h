@@ -294,10 +294,10 @@ class JavaClassWrapper : public Object {
 	jmethodID Float_floatValue;
 	jmethodID Double_doubleValue;
 
-	jclass proxy_class;
+	jclass proxy_class = nullptr;
 	jmethodID Proxy_isProxyClass;
 
-	jclass android_runtime_class;
+	jclass android_runtime_class = nullptr;
 	jmethodID ARP_create_proxy_from_godot_callable;
 	jmethodID ARP_create_proxy_from_godot_object_id;
 
@@ -331,6 +331,7 @@ public:
 
 #ifdef ANDROID_ENABLED
 	Ref<JavaClass> wrap_jclass(jclass p_class, bool p_allow_non_public_methods_access = false);
+	~JavaClassWrapper();
 #endif
 	JavaClassWrapper();
 };

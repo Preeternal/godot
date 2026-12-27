@@ -42,8 +42,7 @@ static JavaClassWrapper *java_class_wrapper = nullptr;
 
 void register_android_api() {
 #if !defined(ANDROID_ENABLED)
-	// On Android platforms, the `java_class_wrapper` instantiation occurs in
-	// `platform/android/java_godot_lib_jni.cpp#Java_org_godotengine_godot_GodotLib_setup`
+	// Android entry points create the wrapper before setup2().
 	java_class_wrapper = memnew(JavaClassWrapper);
 #endif
 	GDREGISTER_CLASS(JNISingleton);

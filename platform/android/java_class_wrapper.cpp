@@ -2095,17 +2095,24 @@ JavaClassWrapper::JavaClassWrapper() {
 	JNIEnv *env = get_jni_env();
 	ERR_FAIL_NULL(env);
 
-	proxy_class = jni_find_class(env, "java/lang/reflect/Proxy");
-	if (proxy_class) {
-		proxy_class = (jclass)env->NewGlobalRef(proxy_class);
+	jclass proxy = jni_find_class(env, "java/lang/reflect/Proxy");
+	if (proxy) {
+		proxy_class = (jclass)env->NewGlobalRef(proxy);
+		env->DeleteLocalRef(proxy);
+		ERR_FAIL_NULL(proxy_class);
 		Proxy_isProxyClass = env->GetStaticMethodID(proxy_class, "isProxyClass", "(Ljava/lang/Class;)Z");
+		ERR_FAIL_NULL(Proxy_isProxyClass);
 	}
 
-	android_runtime_class = jni_find_class(env, "org/godotengine/godot/plugin/AndroidRuntimePlugin");
-	if (android_runtime_class) {
-		android_runtime_class = (jclass)env->NewGlobalRef(android_runtime_class);
+	jclass runtime = jni_find_class(env, "org/godotengine/godot/plugin/AndroidRuntimePlugin");
+	if (runtime) {
+		android_runtime_class = (jclass)env->NewGlobalRef(runtime);
+		env->DeleteLocalRef(runtime);
+		ERR_FAIL_NULL(android_runtime_class);
 		ARP_create_proxy_from_godot_callable = env->GetStaticMethodID(android_runtime_class, "createProxyFromGodotCallable", "(Ljava/lang/String;Lorg/godotengine/godot/variant/Callable;)Ljava/lang/Object;");
+		ERR_FAIL_NULL(ARP_create_proxy_from_godot_callable);
 		ARP_create_proxy_from_godot_object_id = env->GetStaticMethodID(android_runtime_class, "createProxyFromGodotObjectID", "(J[Ljava/lang/String;)Ljava/lang/Object;");
+		ERR_FAIL_NULL(ARP_create_proxy_from_godot_object_id);
 	}
 
 	jclass bclass = jni_find_class(env, "java/lang/Class");
@@ -2168,4 +2175,11 @@ JavaClassWrapper::JavaClassWrapper() {
 	bclass = jni_find_class(env, "java/lang/Double");
 	Double_doubleValue = env->GetMethodID(bclass, "doubleValue", "()D");
 	env->DeleteLocalRef(bclass);
+}
+
+JavaClassWrapper::~JavaClassWrapper() {
+	singleton = nullptr;
+	JNIEnv *env = get_jni_env();
+	env->DeleteGlobalRef(android_runtime_class);
+	env->DeleteGlobalRef(proxy_class);
 }

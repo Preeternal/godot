@@ -102,7 +102,7 @@ def get_flags():
     return {
         "arch": "arm64",
         "target": "template_debug",
-        "supported": ["mono"],
+        "supported": ["library", "mono"],
     }
 
 
@@ -152,6 +152,18 @@ def detect_perfetto():
 
 
 def configure(env: "SConsEnvironment"):
+    if env["library_type"] == "static_library":
+        print_error("Android LibGodot currently requires library_type=shared_library.")
+        sys.exit(255)
+    embedded = env["library_type"] == "shared_library"
+    if embedded:
+        if env.editor_build or env["swappy"]:
+            print_error("Android LibGodot requires a template target and swappy=no (no standalone Activity).")
+            sys.exit(255)
+        if env.get("module_openxr_enabled", False):
+            print_warning("Disabling OpenXR for Android LibGodot because it requires the standalone Activity.")
+            env["module_openxr_enabled"] = False
+
     # Validate arch.
     supported_arches = ["x86_32", "x86_64", "arm32", "arm64"]
     validate_arch(env["arch"], get_name(), supported_arches)
@@ -234,8 +246,9 @@ def configure(env: "SConsEnvironment"):
             env["profiler"] = "perfetto"
             env["profiler_path"] = os.path.abspath("thirdparty/perfetto")
 
-    has_swappy = detect_swappy()
-    if not has_swappy:
+    # Standalone templates use installed Swappy libraries even with swappy=no.
+    has_swappy = not embedded and detect_swappy()
+    if not embedded and not has_swappy:
         print_warning(
             f"Swappy Frame Pacing not detected! It is strongly recommended you run `python {os.path.join('misc', 'scripts', 'install_swappy_android.py')}` to download and install Swappy before compiling.\n"
             + "Without Swappy, Godot apps on Android will inevitably suffer stutter and struggle to keep a consistent framerate. Although Swappy cannot guarantee your app will be stutter-free, not having Swappy will guarantee there will be stutter even on the best phones and the most simple of scenes."

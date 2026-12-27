@@ -30,6 +30,7 @@
 
 #include "file_access_filesystem_jandroid.h"
 
+#include "jni_method_bindings.h"
 #include "thread_jandroid.h"
 
 #include "core/templates/local_vector.h"
@@ -37,7 +38,6 @@
 #include <unistd.h>
 
 jobject FileAccessFilesystemJAndroid::file_access_handler = nullptr;
-jclass FileAccessFilesystemJAndroid::cls;
 
 jmethodID FileAccessFilesystemJAndroid::_file_open = nullptr;
 jmethodID FileAccessFilesystemJAndroid::_file_get_size = nullptr;
@@ -344,37 +344,51 @@ int64_t FileAccessFilesystemJAndroid::_get_size(const String &p_file) {
 	}
 }
 
-void FileAccessFilesystemJAndroid::setup(jobject p_file_access_handler) {
-	JNIEnv *env = get_jni_env();
-	file_access_handler = env->NewGlobalRef(p_file_access_handler);
-
-	jclass c = env->GetObjectClass(file_access_handler);
-	cls = (jclass)env->NewGlobalRef(c);
-
-	_file_open = env->GetMethodID(cls, "fileOpen", "(Ljava/lang/String;I)I");
-	_file_get_size = env->GetMethodID(cls, "fileGetSize", "(I)J");
-	_file_tell = env->GetMethodID(cls, "fileGetPosition", "(I)J");
-	_file_eof = env->GetMethodID(cls, "isFileEof", "(I)Z");
-	_file_set_eof = env->GetMethodID(cls, "setFileEof", "(IZ)V");
-	_file_seek = env->GetMethodID(cls, "fileSeek", "(IJ)V");
-	_file_seek_end = env->GetMethodID(cls, "fileSeekFromEnd", "(IJ)V");
-	_file_read = env->GetMethodID(cls, "fileRead", "(ILjava/nio/ByteBuffer;)I");
-	_file_close = env->GetMethodID(cls, "fileClose", "(I)V");
-	_file_write = env->GetMethodID(cls, "fileWrite", "(ILjava/nio/ByteBuffer;)Z");
-	_file_flush = env->GetMethodID(cls, "fileFlush", "(I)V");
-	_file_exists = env->GetMethodID(cls, "fileExists", "(Ljava/lang/String;)Z");
-	_file_last_modified = env->GetMethodID(cls, "fileLastModified", "(Ljava/lang/String;)J");
-	_file_last_accessed = env->GetMethodID(cls, "fileLastAccessed", "(Ljava/lang/String;)J");
-	_file_resize = env->GetMethodID(cls, "fileResize", "(IJ)I");
-	_file_size = env->GetMethodID(cls, "fileSize", "(Ljava/lang/String;)J");
+bool FileAccessFilesystemJAndroid::setup(jobject p_file_access_handler) {
+	const std::initializer_list<JNIMethodBinding> methods = {
+		{ _file_open, "fileOpen", "(Ljava/lang/String;I)I" },
+		{ _file_get_size, "fileGetSize", "(I)J" },
+		{ _file_tell, "fileGetPosition", "(I)J" },
+		{ _file_eof, "isFileEof", "(I)Z" },
+		{ _file_set_eof, "setFileEof", "(IZ)V" },
+		{ _file_seek, "fileSeek", "(IJ)V" },
+		{ _file_seek_end, "fileSeekFromEnd", "(IJ)V" },
+		{ _file_read, "fileRead", "(ILjava/nio/ByteBuffer;)I" },
+		{ _file_close, "fileClose", "(I)V" },
+		{ _file_write, "fileWrite", "(ILjava/nio/ByteBuffer;)Z" },
+		{ _file_flush, "fileFlush", "(I)V" },
+		{ _file_exists, "fileExists", "(Ljava/lang/String;)Z" },
+		{ _file_last_modified, "fileLastModified", "(Ljava/lang/String;)J" },
+		{ _file_last_accessed, "fileLastAccessed", "(Ljava/lang/String;)J" },
+		{ _file_resize, "fileResize", "(IJ)I" },
+		{ _file_size, "fileSize", "(Ljava/lang/String;)J" },
+	};
+	file_access_handler = jni_bind_methods(get_jni_env(), p_file_access_handler, methods);
+	return file_access_handler != nullptr;
 }
 
 void FileAccessFilesystemJAndroid::terminate() {
 	JNIEnv *env = get_jni_env();
 	ERR_FAIL_NULL(env);
 
-	env->DeleteGlobalRef(cls);
 	env->DeleteGlobalRef(file_access_handler);
+	file_access_handler = nullptr;
+	_file_open = nullptr;
+	_file_get_size = nullptr;
+	_file_tell = nullptr;
+	_file_eof = nullptr;
+	_file_set_eof = nullptr;
+	_file_seek = nullptr;
+	_file_seek_end = nullptr;
+	_file_read = nullptr;
+	_file_close = nullptr;
+	_file_write = nullptr;
+	_file_flush = nullptr;
+	_file_exists = nullptr;
+	_file_last_modified = nullptr;
+	_file_last_accessed = nullptr;
+	_file_resize = nullptr;
+	_file_size = nullptr;
 }
 
 void FileAccessFilesystemJAndroid::close() {

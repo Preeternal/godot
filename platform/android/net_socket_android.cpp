@@ -30,31 +30,30 @@
 
 #include "net_socket_android.h"
 
+#include "jni_method_bindings.h"
 #include "thread_jandroid.h"
 
 jobject NetSocketAndroid::net_utils = nullptr;
-jclass NetSocketAndroid::cls = nullptr;
 jmethodID NetSocketAndroid::_multicast_lock_acquire = nullptr;
 jmethodID NetSocketAndroid::_multicast_lock_release = nullptr;
 
-void NetSocketAndroid::setup(jobject p_net_utils) {
-	JNIEnv *env = get_jni_env();
-
-	net_utils = env->NewGlobalRef(p_net_utils);
-
-	jclass c = env->GetObjectClass(net_utils);
-	cls = (jclass)env->NewGlobalRef(c);
-
-	_multicast_lock_acquire = env->GetMethodID(cls, "multicastLockAcquire", "()V");
-	_multicast_lock_release = env->GetMethodID(cls, "multicastLockRelease", "()V");
+bool NetSocketAndroid::setup(jobject p_net_utils) {
+	const std::initializer_list<JNIMethodBinding> methods = {
+		{ _multicast_lock_acquire, "multicastLockAcquire", "()V" },
+		{ _multicast_lock_release, "multicastLockRelease", "()V" },
+	};
+	net_utils = jni_bind_methods(get_jni_env(), p_net_utils, methods);
+	return net_utils != nullptr;
 }
 
 void NetSocketAndroid::terminate() {
 	JNIEnv *env = get_jni_env();
 	ERR_FAIL_NULL(env);
 
-	env->DeleteGlobalRef(cls);
 	env->DeleteGlobalRef(net_utils);
+	net_utils = nullptr;
+	_multicast_lock_acquire = nullptr;
+	_multicast_lock_release = nullptr;
 }
 
 void NetSocketAndroid::multicast_lock_acquire() {

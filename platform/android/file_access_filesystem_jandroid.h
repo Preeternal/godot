@@ -37,7 +37,6 @@
 class FileAccessFilesystemJAndroid : public FileAccess {
 	GDSOFTCLASS(FileAccessFilesystemJAndroid, FileAccess);
 	static jobject file_access_handler;
-	static jclass cls;
 
 	static jmethodID _file_open;
 	static jmethodID _file_get_size;
@@ -90,7 +89,7 @@ public:
 
 	virtual bool file_exists(const String &p_path) override; ///< return true if a file exists
 
-	static void setup(jobject p_file_access_handler);
+	static bool setup(jobject p_file_access_handler);
 	static void terminate();
 
 	virtual uint64_t _get_modified_time(const String &p_file) override;

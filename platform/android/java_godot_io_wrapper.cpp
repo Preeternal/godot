@@ -30,6 +30,7 @@
 
 #include "java_godot_io_wrapper.h"
 
+#include "jni_method_bindings.h"
 #include "jni_utils.h"
 #include "thread_jandroid.h"
 
@@ -42,43 +43,34 @@
 // from get_jni_env().
 
 GodotIOJavaWrapper::GodotIOJavaWrapper(JNIEnv *p_env, jobject p_godot_io_instance) {
-	godot_io_instance = p_env->NewGlobalRef(p_godot_io_instance);
-	if (godot_io_instance) {
-		cls = p_env->GetObjectClass(godot_io_instance);
-		if (cls) {
-			cls = (jclass)p_env->NewGlobalRef(cls);
-		} else {
-			// this is a pretty serious fail.. bail... pointers will stay 0
-			return;
-		}
-
-		_open_URI = p_env->GetMethodID(cls, "openURI", "(Ljava/lang/String;)I");
-		_get_cache_dir = p_env->GetMethodID(cls, "getCacheDir", "()Ljava/lang/String;");
-		_get_temp_dir = p_env->GetMethodID(cls, "getTempDir", "()Ljava/lang/String;");
-		_get_data_dir = p_env->GetMethodID(cls, "getDataDir", "()Ljava/lang/String;");
-		_get_display_cutouts = p_env->GetMethodID(cls, "getDisplayCutouts", "()[I"),
-		_get_display_safe_area = p_env->GetMethodID(cls, "getDisplaySafeArea", "()[I"),
-		_get_locale = p_env->GetMethodID(cls, "getLocale", "()Ljava/lang/String;");
-		_get_model = p_env->GetMethodID(cls, "getModel", "()Ljava/lang/String;");
-		_get_screen_DPI = p_env->GetMethodID(cls, "getScreenDPI", "()I");
-		_get_scaled_density = p_env->GetMethodID(cls, "getScaledDensity", "()F");
-		_get_screen_refresh_rate = p_env->GetMethodID(cls, "getScreenRefreshRate", "(D)D");
-		_get_unique_id = p_env->GetMethodID(cls, "getUniqueID", "()Ljava/lang/String;");
-		_show_keyboard = p_env->GetMethodID(cls, "showKeyboard", "(Ljava/lang/String;IIII)V");
-		_hide_keyboard = p_env->GetMethodID(cls, "hideKeyboard", "()V");
-		_has_hardware_keyboard = p_env->GetMethodID(cls, "hasHardwareKeyboard", "()Z");
-		_set_screen_orientation = p_env->GetMethodID(cls, "setScreenOrientation", "(I)V");
-		_get_screen_orientation = p_env->GetMethodID(cls, "getScreenOrientation", "()I");
-		_get_system_dir = p_env->GetMethodID(cls, "getSystemDir", "(IZ)Ljava/lang/String;");
-		_get_display_rotation = p_env->GetMethodID(cls, "getDisplayRotation", "()I");
-	}
+	const std::initializer_list<JNIMethodBinding> methods = {
+		{ _open_URI, "openURI", "(Ljava/lang/String;)I" },
+		{ _get_cache_dir, "getCacheDir", "()Ljava/lang/String;" },
+		{ _get_temp_dir, "getTempDir", "()Ljava/lang/String;" },
+		{ _get_data_dir, "getDataDir", "()Ljava/lang/String;" },
+		{ _get_display_cutouts, "getDisplayCutouts", "()[I" },
+		{ _get_display_safe_area, "getDisplaySafeArea", "()[I" },
+		{ _get_locale, "getLocale", "()Ljava/lang/String;" },
+		{ _get_model, "getModel", "()Ljava/lang/String;" },
+		{ _get_screen_DPI, "getScreenDPI", "()I" },
+		{ _get_scaled_density, "getScaledDensity", "()F" },
+		{ _get_screen_refresh_rate, "getScreenRefreshRate", "(D)D" },
+		{ _get_unique_id, "getUniqueID", "()Ljava/lang/String;" },
+		{ _show_keyboard, "showKeyboard", "(Ljava/lang/String;IIII)V" },
+		{ _hide_keyboard, "hideKeyboard", "()V" },
+		{ _has_hardware_keyboard, "hasHardwareKeyboard", "()Z" },
+		{ _set_screen_orientation, "setScreenOrientation", "(I)V" },
+		{ _get_screen_orientation, "getScreenOrientation", "()I" },
+		{ _get_system_dir, "getSystemDir", "(IZ)Ljava/lang/String;" },
+		{ _get_display_rotation, "getDisplayRotation", "()I" },
+	};
+	godot_io_instance = jni_bind_methods(p_env, p_godot_io_instance, methods);
 }
 
 GodotIOJavaWrapper::~GodotIOJavaWrapper() {
 	JNIEnv *env = get_jni_env();
 	ERR_FAIL_NULL(env);
 
-	env->DeleteGlobalRef(cls);
 	env->DeleteGlobalRef(godot_io_instance);
 }
 

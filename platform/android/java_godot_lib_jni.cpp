@@ -32,14 +32,10 @@
 
 #include "android_input_handler.h"
 #include "api/java_class_wrapper.h"
-#include "dir_access_jandroid.h"
 #include "display_server_android.h"
-#include "file_access_android.h"
-#include "file_access_filesystem_jandroid.h"
 #include "java_godot_io_wrapper.h"
 #include "java_godot_wrapper.h"
 #include "jni_utils.h"
-#include "net_socket_android.h"
 #include "os_android.h"
 #include "plugin/godot_plugin_jni.h"
 #include "thread_jandroid.h"
@@ -94,7 +90,7 @@ static Vector3 gyroscope;
 static Quaternion device_orientation;
 
 static void _terminate(JNIEnv *env, bool p_restart = false) {
-	if (step.get() == STEP_TERMINATED) {
+	if (!os_android || step.get() == STEP_TERMINATED) {
 		return;
 	}
 
@@ -114,23 +110,14 @@ static void _terminate(JNIEnv *env, bool p_restart = false) {
 		delete input_handler;
 	}
 	// Whether restarting is handled by 'Main::cleanup()'
-	bool restart_on_cleanup = false;
-	if (os_android) {
-		restart_on_cleanup = os_android->is_restart_on_exit_set();
-		os_android->main_loop_end();
-		Main::cleanup();
-		delete os_android;
-	}
-	if (godot_io_java) {
-		delete godot_io_java;
-	}
-
+	const bool restart_on_cleanup = os_android->is_restart_on_exit_set();
+	os_android->main_loop_end();
+	Main::cleanup();
+	delete os_android;
+	os_android = nullptr;
 	TTS_Android::terminate();
-	FileAccessAndroid::terminate();
-	DirAccessJAndroid::terminate();
-	FileAccessFilesystemJAndroid::terminate();
-	NetSocketAndroid::terminate();
-
+	cleanup_android_io(godot_io_java);
+	godot_io_java = nullptr;
 	cleanup_android_class_loader();
 	godot_cleanup_profiler();
 
@@ -171,23 +158,26 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_setVirtualKeyboardHei
 }
 
 JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_initialize(JNIEnv *env, jclass clazz, jobject p_godot_native_bridge, jobject p_asset_manager, jobject p_godot_io, jobject p_net_utils, jobject p_directory_access_handler, jobject p_file_access_handler, jboolean p_use_apk_expansion) {
+	ERR_FAIL_COND_V(OS::get_singleton(), false);
+	JavaVM *jvm = nullptr;
+	if (env->GetJavaVM(&jvm) != JNI_OK) {
+		return false;
+	}
+
 	godot_init_profiler();
-
-	JavaVM *jvm;
-	env->GetJavaVM(&jvm);
-
 	init_thread_jandroid(jvm, env);
-	setup_android_class_loader();
+	if (!setup_android_class_loader(p_godot_native_bridge)) {
+		godot_cleanup_profiler();
+		return false;
+	}
+	godot_io_java = setup_android_io(env, p_asset_manager, p_net_utils, p_directory_access_handler, p_file_access_handler, p_godot_io);
+	if (!godot_io_java) {
+		cleanup_android_class_loader();
+		godot_cleanup_profiler();
+		return false;
+	}
 
-	// create our wrapper classes
 	godot_java = new GodotJavaWrapper(env, p_godot_native_bridge);
-	godot_io_java = new GodotIOJavaWrapper(env, p_godot_io);
-
-	FileAccessAndroid::setup(p_asset_manager);
-	DirAccessJAndroid::setup(p_directory_access_handler);
-	FileAccessFilesystemJAndroid::setup(p_file_access_handler);
-	NetSocketAndroid::setup(p_net_utils);
-
 	os_android = new OS_Android(godot_java, godot_io_java, p_use_apk_expansion);
 
 	return true;
@@ -198,6 +188,7 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_ondestroy(JNIEnv *env
 }
 
 JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_setup(JNIEnv *env, jclass clazz, jobjectArray p_cmdline, jobject p_godot_tts) {
+	ERR_FAIL_NULL_V(os_android, false);
 	setup_android_thread();
 
 	const char **cmdline = nullptr;

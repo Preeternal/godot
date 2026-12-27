@@ -89,7 +89,7 @@ public:
 
 	virtual void close() override;
 
-	static void setup(jobject p_asset_manager);
+	static bool setup(jobject p_asset_manager);
 
 	static void terminate();
 

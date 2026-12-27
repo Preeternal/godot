@@ -36,6 +36,9 @@ android_files = [
     "editor/editor_utils_jni.cpp",
 ]
 
+if env["library_type"] == "shared_library":
+    android_files.append("libgodot_android.cpp")
+
 env_android = env.Clone()
 
 android_objects = []

@@ -58,6 +58,7 @@ private:
 	mutable String cache_dir_cache;
 	mutable String temp_dir_cache;
 	mutable String remote_fs_dir;
+	String asset_path_prefix;
 
 	AudioDriverOpenSL audio_driver_android;
 
@@ -149,6 +150,7 @@ public:
 	virtual String get_cache_path() const override;
 	virtual String get_temp_path() const override;
 	virtual String get_resource_dir() const override;
+	virtual Error set_cwd(const String &p_cwd) override;
 	virtual String get_locale() const override;
 	virtual String get_model_name() const override;
 	virtual String get_processor_name() const override;

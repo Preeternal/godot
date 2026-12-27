@@ -30,13 +30,13 @@
 
 #include "dir_access_jandroid.h"
 
+#include "jni_method_bindings.h"
 #include "jni_utils.h"
 #include "thread_jandroid.h"
 
 #include "core/string/print_string.h"
 
 jobject DirAccessJAndroid::dir_access_handler = nullptr;
-jclass DirAccessJAndroid::cls = nullptr;
 jmethodID DirAccessJAndroid::_dir_open = nullptr;
 jmethodID DirAccessJAndroid::_dir_next = nullptr;
 jmethodID DirAccessJAndroid::_dir_close = nullptr;
@@ -303,34 +303,45 @@ uint64_t DirAccessJAndroid::get_space_left() {
 	}
 }
 
-void DirAccessJAndroid::setup(jobject p_dir_access_handler) {
-	JNIEnv *env = get_jni_env();
-	dir_access_handler = env->NewGlobalRef(p_dir_access_handler);
-
-	jclass c = env->GetObjectClass(dir_access_handler);
-	cls = (jclass)env->NewGlobalRef(c);
-
-	_dir_open = env->GetMethodID(cls, "dirOpen", "(ILjava/lang/String;)I");
-	_dir_next = env->GetMethodID(cls, "dirNext", "(I)Ljava/lang/String;");
-	_dir_close = env->GetMethodID(cls, "dirClose", "(I)V");
-	_dir_is_dir = env->GetMethodID(cls, "dirIsDir", "(I)Z");
-	_dir_exists = env->GetMethodID(cls, "dirExists", "(ILjava/lang/String;)Z");
-	_file_exists = env->GetMethodID(cls, "fileExists", "(ILjava/lang/String;)Z");
-	_get_drive_count = env->GetMethodID(cls, "getDriveCount", "(I)I");
-	_get_drive = env->GetMethodID(cls, "getDrive", "(II)Ljava/lang/String;");
-	_make_dir = env->GetMethodID(cls, "makeDir", "(ILjava/lang/String;)Z");
-	_get_space_left = env->GetMethodID(cls, "getSpaceLeft", "(I)J");
-	_rename = env->GetMethodID(cls, "rename", "(ILjava/lang/String;Ljava/lang/String;)Z");
-	_remove = env->GetMethodID(cls, "remove", "(ILjava/lang/String;)Z");
-	_current_is_hidden = env->GetMethodID(cls, "isCurrentHidden", "(I)Z");
+bool DirAccessJAndroid::setup(jobject p_dir_access_handler) {
+	const std::initializer_list<JNIMethodBinding> methods = {
+		{ _dir_open, "dirOpen", "(ILjava/lang/String;)I" },
+		{ _dir_next, "dirNext", "(I)Ljava/lang/String;" },
+		{ _dir_close, "dirClose", "(I)V" },
+		{ _dir_is_dir, "dirIsDir", "(I)Z" },
+		{ _dir_exists, "dirExists", "(ILjava/lang/String;)Z" },
+		{ _file_exists, "fileExists", "(ILjava/lang/String;)Z" },
+		{ _get_drive_count, "getDriveCount", "(I)I" },
+		{ _get_drive, "getDrive", "(II)Ljava/lang/String;" },
+		{ _make_dir, "makeDir", "(ILjava/lang/String;)Z" },
+		{ _get_space_left, "getSpaceLeft", "(I)J" },
+		{ _rename, "rename", "(ILjava/lang/String;Ljava/lang/String;)Z" },
+		{ _remove, "remove", "(ILjava/lang/String;)Z" },
+		{ _current_is_hidden, "isCurrentHidden", "(I)Z" },
+	};
+	dir_access_handler = jni_bind_methods(get_jni_env(), p_dir_access_handler, methods);
+	return dir_access_handler != nullptr;
 }
 
 void DirAccessJAndroid::terminate() {
 	JNIEnv *env = get_jni_env();
 	ERR_FAIL_NULL(env);
 
-	env->DeleteGlobalRef(cls);
 	env->DeleteGlobalRef(dir_access_handler);
+	dir_access_handler = nullptr;
+	_dir_open = nullptr;
+	_dir_next = nullptr;
+	_dir_close = nullptr;
+	_dir_is_dir = nullptr;
+	_dir_exists = nullptr;
+	_file_exists = nullptr;
+	_get_drive_count = nullptr;
+	_get_drive = nullptr;
+	_make_dir = nullptr;
+	_get_space_left = nullptr;
+	_rename = nullptr;
+	_remove = nullptr;
+	_current_is_hidden = nullptr;
 }
 
 DirAccessJAndroid::DirAccessJAndroid() {

@@ -40,7 +40,6 @@
 class GodotIOJavaWrapper {
 private:
 	jobject godot_io_instance;
-	jclass cls;
 
 	jmethodID _open_URI = nullptr;
 	jmethodID _get_cache_dir = nullptr;

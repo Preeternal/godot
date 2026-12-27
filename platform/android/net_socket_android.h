@@ -48,7 +48,6 @@ class NetSocketAndroid : public NetSocketUnix {
 
 private:
 	static jobject net_utils;
-	static jclass cls;
 	static jmethodID _multicast_lock_acquire;
 	static jmethodID _multicast_lock_release;
 
@@ -63,7 +62,7 @@ protected:
 
 public:
 	static void make_default();
-	static void setup(jobject p_net_utils);
+	static bool setup(jobject p_net_utils);
 	static void terminate();
 
 	virtual void close() override;

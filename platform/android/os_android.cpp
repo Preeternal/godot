@@ -101,7 +101,10 @@ public:
 };
 
 void OS_Android::alert(const String &p_alert, const String &p_title) {
-	ERR_FAIL_NULL(godot_java);
+	if (!godot_java) {
+		OS_Unix::alert(p_alert, p_title);
+		return;
+	}
 	godot_java->alert(p_alert, p_title);
 }
 
@@ -142,6 +145,9 @@ void OS_Android::initialize() {
 }
 
 void OS_Android::initialize_joypads() {
+	if (!godot_java) {
+		return;
+	}
 	Input::get_singleton()->set_fallback_mapping(godot_java->get_input_fallback_mapping());
 
 	// This queries/updates the currently connected devices/joypads.
@@ -175,15 +181,15 @@ GodotIOJavaWrapper *OS_Android::get_godot_io_java() {
 }
 
 bool OS_Android::request_permission(const String &p_name) {
-	return godot_java->request_permission(p_name);
+	return godot_java && godot_java->request_permission(p_name);
 }
 
 bool OS_Android::request_permissions() {
-	return godot_java->request_permissions();
+	return godot_java && godot_java->request_permissions();
 }
 
 Vector<String> OS_Android::get_granted_permissions() const {
-	return godot_java->get_granted_permissions();
+	return godot_java ? godot_java->get_granted_permissions() : Vector<String>();
 }
 
 bool OS_Android::copy_dynamic_library(const String &p_library_path, const String &p_target_dir, String *r_copy_path) {
@@ -477,10 +483,23 @@ Error OS_Android::shell_open(const String &p_uri) {
 	return godot_io_java->open_uri(p_uri);
 }
 
+Error OS_Android::set_cwd(const String &p_cwd) {
+	if (godot_java) {
+		return OS_Unix::set_cwd(p_cwd);
+	}
+	// In an embedded APK, --path selects an asset directory. The host owns
+	// the process working directory.
+	asset_path_prefix = p_cwd;
+	return OK;
+}
+
 String OS_Android::get_resource_dir() const {
 #ifdef TOOLS_ENABLED
 	return OS_Unix::get_resource_dir();
 #else
+	if (!asset_path_prefix.is_empty()) {
+		return asset_path_prefix;
+	}
 	if (remote_fs_dir.is_empty()) {
 		return "/"; // Android has its own filesystem for resources inside the APK
 	} else {
@@ -858,7 +877,9 @@ ANativeWindow *OS_Android::get_native_window() const {
 }
 
 void OS_Android::vibrate_handheld(int p_duration_ms, float p_amplitude) {
-	godot_java->vibrate(p_duration_ms, p_amplitude);
+	if (godot_java) {
+		godot_java->vibrate(p_duration_ms, p_amplitude);
+	}
 }
 
 String OS_Android::get_config_path() const {
@@ -921,11 +942,7 @@ bool OS_Android::_check_internal_feature_support(const String &p_feature) {
 	}
 #endif
 
-	if (godot_java->check_internal_feature_support(p_feature)) {
-		return true;
-	}
-
-	return false;
+	return godot_java && godot_java->check_internal_feature_support(p_feature);
 }
 
 OS_Android::OS_Android(GodotJavaWrapper *p_godot_java, GodotIOJavaWrapper *p_godot_io_java, bool p_use_apk_expansion) {
@@ -953,7 +970,9 @@ OS_Android::OS_Android(GodotJavaWrapper *p_godot_java, GodotIOJavaWrapper *p_god
 
 	AudioDriverManager::add_driver(&audio_driver_android);
 
-	DisplayServerAndroid::register_android_driver();
+	if (godot_java) {
+		DisplayServerAndroid::register_android_driver();
+	}
 }
 
 Error OS_Android::execute(const String &p_path, const List<String> &p_arguments, String *r_pipe, int *r_exitcode, bool read_stderr, Mutex *p_pipe_mutex, bool p_open_console) {
@@ -973,6 +992,9 @@ Error OS_Android::create_process(const String &p_path, const List<String> &p_arg
 }
 
 Error OS_Android::create_instance(const List<String> &p_arguments, ProcessID *r_child_id) {
+	if (!godot_java) {
+		return ERR_UNAVAILABLE;
+	}
 	int instance_id = godot_java->create_new_godot_instance(p_arguments);
 	if (instance_id == -1) {
 		return FAILED;
@@ -984,6 +1006,9 @@ Error OS_Android::create_instance(const List<String> &p_arguments, ProcessID *r_
 }
 
 Error OS_Android::kill(const ProcessID &p_pid) {
+	if (!godot_java) {
+		return ERR_UNAVAILABLE;
+	}
 	if (godot_java->force_quit(nullptr, p_pid)) {
 		return OK;
 	}
@@ -991,7 +1016,7 @@ Error OS_Android::kill(const ProcessID &p_pid) {
 }
 
 String OS_Android::get_system_ca_certificates() {
-	return godot_java->get_ca_certificates();
+	return godot_java ? godot_java->get_ca_certificates() : String();
 }
 
 Error OS_Android::get_entropy(uint8_t *r_buffer, int p_bytes) {
@@ -1010,6 +1035,9 @@ Error OS_Android::setup_remote_filesystem(const String &p_server_host, int p_por
 }
 
 void OS_Android::load_platform_gdextensions() const {
+	if (!godot_java) {
+		return;
+	}
 	Vector<String> extension_list_config_file = godot_java->get_gdextension_list_config_file();
 	for (String config_file_path : extension_list_config_file) {
 		GDExtensionManager::LoadStatus err = GDExtensionManager::get_singleton()->load_extension(config_file_path);

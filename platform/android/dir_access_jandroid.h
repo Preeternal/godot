@@ -41,7 +41,6 @@
 class DirAccessJAndroid : public DirAccessUnix {
 	GDSOFTCLASS(DirAccessJAndroid, DirAccessUnix);
 	static jobject dir_access_handler;
-	static jclass cls;
 
 	static jmethodID _dir_open;
 	static jmethodID _dir_next;
@@ -85,7 +84,7 @@ public:
 
 	virtual uint64_t get_space_left() override;
 
-	static void setup(jobject p_dir_access_handler);
+	static bool setup(jobject p_dir_access_handler);
 	static void terminate();
 
 	DirAccessJAndroid();

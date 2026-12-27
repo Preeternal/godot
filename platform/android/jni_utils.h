@@ -93,8 +93,12 @@ static inline String jstring_to_string(jstring source, JNIEnv *env = nullptr) {
 /**
  * Set up thread-safe Android ClassLoader (used by jni_find_class() below).
  */
-void setup_android_class_loader();
+bool setup_android_class_loader(jobject p_host);
 void cleanup_android_class_loader();
+
+class GodotIOJavaWrapper;
+GodotIOJavaWrapper *setup_android_io(JNIEnv *p_env, jobject p_asset_manager, jobject p_net_utils, jobject p_directory_access_handler, jobject p_file_access_handler, jobject p_godot_io);
+void cleanup_android_io(GodotIOJavaWrapper *p_io);
 
 /**
  * Thread-safe JNI class finder using Android ClassLoader.
