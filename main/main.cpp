@@ -84,6 +84,7 @@
 #include "servers/text/text_server_dummy.h"
 
 #include "modules/register_module_types.h"
+#include "platform/android/api/rendering_native_surface_android.h"
 #include "platform/register_platform_apis.h"
 
 // 2D
@@ -757,6 +758,12 @@ void Main::print_help(const char *p_binary) {
 	OS::get_singleton()->print("\n");
 }
 
+// A library host supplies the main surface before GodotInstance::start() runs setup2().
+static void register_native_surface_types() {
+	GDREGISTER_ABSTRACT_CLASS(RenderingNativeSurface);
+	GDREGISTER_ABSTRACT_CLASS(RenderingNativeSurfaceAndroid);
+}
+
 #ifndef TESTS_ENABLED
 Error Main::test_setup() {
 	ERR_FAIL_V(ERR_UNAVAILABLE);
@@ -777,6 +784,7 @@ Error Main::test_setup() {
 	engine = memnew(Engine);
 
 	register_core_types();
+	register_native_surface_types();
 	register_core_driver_types();
 
 	packed_data = memnew(PackedData);
@@ -1093,6 +1101,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	MAIN_PRINT("Main: Initialize CORE");
 
 	register_core_types();
+	register_native_surface_types();
 	register_core_driver_types();
 
 	MAIN_PRINT("Main: Initialize Globals");
