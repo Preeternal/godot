@@ -161,6 +161,7 @@ public:
 	virtual bool native_on_hover(DisplayServerEnums::WindowID p_window_id, void *p_host, int p_action, float p_x, float p_y) = 0;
 
 	static void register_create_function(const char *p_name, CreateFunction p_function);
+	static void reset();
 	static int get_create_function_count();
 	static const char *get_create_function_name(int p_index);
 	static AccessibilityServer *create(int p_index, Error &r_error);

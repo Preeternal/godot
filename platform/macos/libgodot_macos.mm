@@ -42,10 +42,7 @@ static GodotInstance *instance = nullptr;
 GDExtensionObjectPtr libgodot_create_godot_instance(int p_argc, char *p_argv[], GDExtensionInitializationFunction p_init_func, LogCallbackFunction p_log_func, LogCallbackData p_log_data) {
 	ERR_FAIL_COND_V(p_argc < 1 || !p_argv || !p_argv[0] || !p_init_func, nullptr);
 
-	// Clearing the instance pointer does not reset process-wide engine state.
-	static bool setup_attempted = false;
-	ERR_FAIL_COND_V_MSG(setup_attempted, nullptr, "Only one Godot setup attempt is supported per process.");
-	setup_attempted = true;
+	ERR_FAIL_COND_V_MSG(os != nullptr, nullptr, "Only one Godot setup attempt may be active at a time.");
 
 	uint32_t remaining_args = p_argc - 1;
 	os = new OS_MacOS_NSApp(p_argv[0], remaining_args, remaining_args > 0 ? &p_argv[1] : nullptr);

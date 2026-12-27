@@ -2032,6 +2032,12 @@ void SceneTree::_call_idle_callbacks() {
 	}
 }
 
+void SceneTree::reset_idle_callbacks() {
+	while (idle_callback_count > 0) {
+		idle_callbacks[--idle_callback_count] = nullptr;
+	}
+}
+
 void SceneTree::add_idle_callback(IdleCallback p_callback) {
 	ERR_FAIL_COND(idle_callback_count >= MAX_IDLE_CALLBACKS);
 	idle_callbacks[idle_callback_count++] = p_callback;

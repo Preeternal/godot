@@ -44,7 +44,12 @@ struct StringName::Table {
 
 	static _Data *table[TABLE_LEN];
 	static BinaryMutex mutex;
-	static PagedAllocator<_Data> allocator;
+	struct Allocator : public PagedAllocator<_Data> {
+#ifdef LIBGODOT_ENABLED
+		~Allocator();
+#endif
+	};
+	static Allocator allocator;
 	static bool configured;
 };
 
@@ -54,10 +59,30 @@ struct StringName::Table {
 // this shrinks the binary size on disk.
 StringName::_Data *StringName::Table::table[TABLE_LEN];
 BinaryMutex StringName::Table::mutex;
-PagedAllocator<StringName::_Data> StringName::Table::allocator;
+StringName::Table::Allocator StringName::Table::allocator;
 bool StringName::Table::configured = false;
 
+#ifdef LIBGODOT_ENABLED
+// SNAME literals are static C++ objects. Keep the intern table valid
+// between engine runs and release remaining entries with the library.
+StringName::Table::Allocator::~Allocator() {
+	Table::configured = false;
+	for (_Data *&head : Table::table) {
+		while (head) {
+			_Data *entry = head;
+			head = head->next;
+			free(entry);
+		}
+	}
+}
+#endif
+
 void StringName::setup() {
+#ifdef LIBGODOT_ENABLED
+	if (Table::configured) {
+		return;
+	}
+#endif
 	ERR_FAIL_COND(Table::configured);
 	for (uint32_t i = 0; i < Table::TABLE_LEN; i++) {
 		Table::table[i] = nullptr;
@@ -98,6 +123,7 @@ void StringName::cleanup() {
 		print_line(vformat("Out of %d StringNames, %d StringNames were rarely referenced during this run (1-4 times) (%.2f%%).", data_size, rarely_referenced_stringnames, rarely_referenced_stringnames / float(data_size) * 100));
 	}
 #endif
+#ifndef LIBGODOT_ENABLED
 	int lost_strings = 0;
 	for (uint32_t i = 0; i < Table::TABLE_LEN; i++) {
 		while (Table::table[i]) {
@@ -118,6 +144,7 @@ void StringName::cleanup() {
 		print_verbose(vformat("StringName: %d unclaimed string names at exit.", lost_strings));
 	}
 	Table::configured = false;
+#endif
 }
 
 void StringName::unref() {
@@ -131,7 +158,7 @@ void StringName::unref() {
 	if (_data && _data->refcount.unref()) {
 		MutexLock lock(Table::mutex);
 
-		if (CoreGlobals::leak_reporting_enabled && _data->static_count.get() > 0) {
+		if (CoreGlobals::leak_reporting_enabled && _data->static_count.get() > 0 && OS::get_singleton()) {
 			ERR_PRINT("BUG: Unreferenced static string to 0: " + _data->name);
 		}
 		if (_data->prev) {

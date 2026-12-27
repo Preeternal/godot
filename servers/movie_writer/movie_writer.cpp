@@ -44,6 +44,12 @@
 MovieWriter *MovieWriter::writers[MovieWriter::MAX_WRITERS];
 uint32_t MovieWriter::writer_count = 0;
 
+void MovieWriter::reset() {
+	while (writer_count > 0) {
+		writers[--writer_count] = nullptr;
+	}
+}
+
 void MovieWriter::add_writer(MovieWriter *p_writer) {
 	ERR_FAIL_COND(writer_count == MAX_WRITERS);
 	writers[writer_count++] = p_writer;

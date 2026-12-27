@@ -1785,7 +1785,7 @@ void Object::initialize_class() {
 	get_gdtype_static_mutable().initialize();
 	_bind_methods();
 	_bind_compatibility_methods();
-	initialized.set();
+	_mark_class_initialized(initialized);
 }
 
 StringName Object::get_translation_domain() const {

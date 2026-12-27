@@ -413,6 +413,7 @@ void unregister_core_extensions() {
 
 	if (_is_core_extensions_registered) {
 		gdextension_manager->deinitialize_extensions(GDExtension::INITIALIZATION_LEVEL_CORE);
+		_is_core_extensions_registered = false;
 	}
 	GDExtension::finalize_gdextensions();
 
@@ -441,7 +442,13 @@ void unregister_core_types() {
 
 	memdelete(resource_uid);
 
-	memdelete(ip);
+	if (ip) {
+		// The worker calls a virtual method on the platform backend.
+		// Join it before destruction changes the object's dynamic type.
+		ip->stop_resolver();
+		memdelete(ip);
+		ip = nullptr;
+	}
 
 	if constexpr (GD_IS_CLASS_ENABLED(Image)) {
 		ResourceLoader::remove_resource_format_loader(resource_format_image);

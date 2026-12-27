@@ -27,7 +27,7 @@ Godot content into native views.
 | --- | --- | --- |
 | `preeternal-stable` | Currently `4.7.2-stable` | Follows the stable release of this fork |
 | `libgodot-4.7` | `4.7.2-stable` | Includes the mobile embedding changes |
-| `libgodot-4.8` | `4.8-stable` | Upstream engine source only so far. The mobile port is pending. |
+| `libgodot-4.8` | `4.8-stable` | Tested repeated headless startup on macOS arm64. Android and iOS support is in progress. |
 
 To build the SDK, start with [Preeternal/libgodot](https://github.com/Preeternal/libgodot/tree/libgodot_47).
 Its build scripts use the engine and `godot-cpp` revisions pinned in that repository.

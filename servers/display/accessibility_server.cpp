@@ -230,6 +230,14 @@ AccessibilityServer *AccessibilityServer::create(int p_index, Error &r_error) {
 	return server_create_functions[p_index].create_function(r_error);
 }
 
+void AccessibilityServer::reset() {
+	// Registration keeps the built-in fallback in the last slot.
+	server_create_functions[0] = server_create_functions[server_create_count - 1];
+	while (server_create_count > 1) {
+		server_create_functions[--server_create_count] = {};
+	}
+}
+
 void AccessibilityServer::register_create_function(const char *p_name, CreateFunction p_function) {
 	ERR_FAIL_COND(server_create_count == MAX_SERVERS);
 	// Dummy server is always last

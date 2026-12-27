@@ -102,6 +102,7 @@ public:
 	static IP *get_singleton();
 
 	static IP *create();
+	void stop_resolver();
 
 	IP();
 	~IP();

@@ -44,8 +44,8 @@ class ProjectSettings : public Object {
 
 	bool is_changed = false;
 
-	// Starting version from 1 ensures that all callers can reset their tested version to 0,
-	// and will always detect the initial project settings as a "change".
+	// GLOBAL_GET_CACHED stores the previous version across engine instances.
+	static inline uint32_t last_version = 0;
 	uint32_t _version = 1;
 
 	// Track changed settings for get_changed_settings functionality

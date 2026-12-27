@@ -36,14 +36,17 @@
 #include "core/extension/libgodot.h"
 
 #include <dlfcn.h>
+#include <unistd.h>
 
 #include <atomic>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 static GDExtensionInterfaceGetProcAddress get_proc = nullptr;
 static std::atomic<const char *> expected_error{ nullptr };
+static std::atomic<bool> scene_ready{ false };
 static int level = -1;
 
 static void check(bool p_condition, const char *p_message) {
@@ -77,6 +80,9 @@ static GDExtensionBool initialize_host(GDExtensionInterfaceGetProcAddress p_get_
 
 static void log_message(LogCallbackData p_data, const char *p_message, bool p_error) {
 	check(p_data == &expected_error && p_message, "log callback context and message");
+	if (!p_error && strstr(p_message, "LIBGODOT_SCENE_READY")) {
+		scene_ready = true;
+	}
 	if (p_error && strstr(p_message, "ERROR:")) {
 		const char *expected = expected_error.exchange(nullptr);
 		check(expected && strstr(p_message, expected), p_message);
@@ -106,11 +112,13 @@ static GDExtensionMethodBindPtr method(const char *p_name, GDExtensionInt p_hash
 }
 
 int main(int p_argc, char **p_argv) {
-	check(p_argc == 4, "usage: lifecycle_host <library> <project-directory> <reject|unstarted|stop|destroy>");
+	check(p_argc == 4, "usage: lifecycle_host <library> <project-directory> <reject|unstarted|stop|destroy|recreate|recover>");
 	const bool reject = strcmp(p_argv[3], "reject") == 0;
 	const bool unstarted = strcmp(p_argv[3], "unstarted") == 0;
 	const bool stop = strcmp(p_argv[3], "stop") == 0;
-	check(reject || unstarted || stop || strcmp(p_argv[3], "destroy") == 0, "unknown scenario");
+	const bool recreate = strcmp(p_argv[3], "recreate") == 0;
+	const bool recover = strcmp(p_argv[3], "recover") == 0;
+	check(reject || unstarted || stop || recreate || recover || strcmp(p_argv[3], "destroy") == 0, "unknown scenario");
 	void *library = dlopen(p_argv[1], RTLD_NOW | RTLD_LOCAL);
 	if (!library) {
 		fprintf(stderr, "%s\n", dlerror());
@@ -122,15 +130,45 @@ int main(int p_argc, char **p_argv) {
 	char executable[] = "libgodot-lifecycle";
 	char headless[] = "--headless";
 	char path[] = "--path";
-	char *args[] = { executable, headless, path, p_argv[2] };
+	char quit[] = "--quit";
+	char *args[] = { executable, headless, path, p_argv[2], nullptr, nullptr };
+	char original_dir[PATH_MAX];
+	check(getcwd(original_dir, sizeof(original_dir)), "read host working directory");
+	auto check_directory = [&]() {
+		char dir[PATH_MAX];
+		check(getcwd(dir, sizeof(dir)) && strcmp(dir, original_dir) == 0, "restore host working directory");
+	};
 	destroy(nullptr);
 	check(!create(0, nullptr, initialize_host, nullptr, nullptr), "reject missing argv");
 	check(!create(4, args, nullptr, nullptr, nullptr), "reject missing initializer");
-	if (reject) {
+	if (recover) {
+		char driver[] = "--rendering-driver";
+		char invalid[] = "invalid-driver";
+		char *incomplete_args[] = { executable, headless, path, p_argv[2], driver, nullptr };
+		check(!create(5, incomplete_args, initialize_host, log_message, &expected_error), "reject missing rendering driver");
+		check_directory();
+		char *invalid_args[] = { executable, headless, path, p_argv[2], driver, invalid, nullptr };
+		check(!create(6, invalid_args, initialize_host, log_message, &expected_error), "reject invalid rendering driver");
+		check(!get_proc, "invalid driver rejected before host initialization");
+		check_directory();
+	}
+	if (reject || recover) {
 		expected_error = "GDExtension initialization function";
 		check(!create(4, args, reject_host, log_message, &expected_error), "reject host initialization");
-	} else {
-		GDExtensionObjectPtr instance = create(4, args, initialize_host, log_message, &expected_error);
+		check(!expected_error.load(), "initialization error delivered");
+		check_directory();
+	}
+	int cycles = reject ? 0 : 1;
+	if (recreate || recover) {
+		cycles = recreate ? 3 : 2;
+	}
+	for (int cycle = 0; cycle < cycles; ++cycle) {
+		get_proc = nullptr;
+		scene_ready = false;
+		// Only the first engine should quit after its first frame.
+		const bool quit_after_frame = recreate && cycle == 0;
+		args[4] = quit_after_frame ? quit : nullptr;
+		GDExtensionObjectPtr instance = create(quit_after_frame ? 5 : 4, args, initialize_host, log_message, &expected_error);
 		check(instance && get_proc && level == GDEXTENSION_INITIALIZATION_CORE, "create at core level");
 		expected_error = "Only one Godot setup attempt";
 		check(!create(4, args, initialize_host, nullptr, nullptr), "reject concurrent instance");
@@ -144,15 +182,16 @@ int main(int p_argc, char **p_argv) {
 		ptrcall(iteration, instance, nullptr, &result);
 		check(result, "iteration before start");
 		ptrcall(stop_method, instance, nullptr, nullptr);
-		if (!unstarted) {
+		if (!unstarted && !(recover && cycle == 0)) {
 			auto start = method("start", 2240911060);
 			ptrcall(start, instance, nullptr, &result);
 			check(result, "start instance");
 			ptrcall(is_started, instance, nullptr, &result);
 			check(result, "started state");
 			ptrcall(iteration, instance, nullptr, &result);
-			check(!result, "project still running");
-			if (stop) {
+			check(bool(result) == quit_after_frame, "quit flag belongs to the current instance");
+			check(scene_ready.load(), "fixture completed its checks in this instance");
+			if (stop || (recreate && cycle < 2)) {
 				ptrcall(stop_method, instance, nullptr, nullptr);
 				ptrcall(stop_method, instance, nullptr, nullptr);
 				ptrcall(is_started, instance, nullptr, &result);
@@ -165,7 +204,12 @@ int main(int p_argc, char **p_argv) {
 			}
 		}
 		destroy(instance);
+		check_directory();
 		check(level == -1, "all initialized levels released");
+		check(!expected_error.load(), "expected lifecycle error delivered");
+		if (recreate || recover) {
+			fprintf(stderr, "Completed cycle %d\n", cycle + 1);
+		}
 	}
 	destroy(nullptr);
 	check(!expected_error.load(), "expected error delivered to log callback");

@@ -262,7 +262,7 @@ private: \
 		} \
 		gdtype = memnew(GDType(&super_type::get_gdtype_static(), StringName(#m_class))); \
 		m_class::autorelease_gdtype(&gdtype); \
-		initialized.set(); \
+		_mark_class_initialized(initialized); \
 		return *gdtype; \
 	} \
 \
@@ -306,7 +306,7 @@ public: \
 		if (m_class::_get_bind_compatibility_methods() != m_inherits::_get_bind_compatibility_methods()) { \
 			_bind_compatibility_methods(); \
 		} \
-		initialized.set(); \
+		_mark_class_initialized(initialized); \
 	} \
 \
 protected: \
@@ -467,7 +467,7 @@ private:
 		}
 		gdtype = memnew(GDType(nullptr, StringName("Object")));
 		autorelease_gdtype(&gdtype);
-		initialized.set();
+		_mark_class_initialized(initialized);
 		return *gdtype;
 	}
 
@@ -583,6 +583,11 @@ protected:
 	Variant _call_deferred_bind(const Variant **p_args, int p_argcount, Callable::CallError &r_error);
 
 	static void autorelease_gdtype(GDType **r_type);
+#ifdef LIBGODOT_ENABLED
+	static void _mark_class_initialized(SafeFlag &p_flag);
+#else
+	static void _mark_class_initialized(SafeFlag &p_flag) { p_flag.set(); }
+#endif
 
 	virtual const GDType &_get_typev() const { return get_gdtype_static(); }
 

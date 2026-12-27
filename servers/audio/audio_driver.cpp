@@ -198,6 +198,14 @@ AudioDriver *AudioDriverManager::drivers[MAX_DRIVERS] = {
 };
 int AudioDriverManager::driver_count = 1;
 
+void AudioDriverManager::reset() {
+	for (AudioDriver *&driver : drivers) {
+		driver = nullptr;
+	}
+	drivers[0] = &dummy_driver;
+	driver_count = 1;
+}
+
 void AudioDriverManager::add_driver(AudioDriver *p_driver) {
 	ERR_FAIL_COND(driver_count >= MAX_DRIVERS);
 	drivers[driver_count - 1] = p_driver;

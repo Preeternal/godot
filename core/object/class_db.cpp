@@ -2072,6 +2072,19 @@ void ClassDB::cleanup_defaults() {
 	default_values_cached.clear();
 }
 
+#ifdef LIBGODOT_ENABLED
+// GDCLASS caches type creation and method registration separately. Both
+// function-local flags outlive the types released by ClassDB::cleanup().
+static LocalVector<SafeFlag *> class_init_flags;
+
+void Object::_mark_class_initialized(SafeFlag &p_flag) {
+	static BinaryMutex mutex;
+	MutexLock lock(mutex);
+	class_init_flags.push_back(&p_flag);
+	p_flag.set();
+}
+#endif
+
 LocalVector<GDType **> ClassDB::gdtype_autorelease_pool;
 void ClassDB::cleanup() {
 	//OBJTYPE_LOCK; hah not here
@@ -2097,6 +2110,12 @@ void ClassDB::cleanup() {
 		*type = nullptr;
 	}
 	gdtype_autorelease_pool.clear();
+#ifdef LIBGODOT_ENABLED
+	for (SafeFlag *flag : class_init_flags) {
+		flag->clear();
+	}
+	class_init_flags.clear();
+#endif
 
 	for (GDType *type : gdtype_leaked_autorelease_pool) {
 		memdelete(type);

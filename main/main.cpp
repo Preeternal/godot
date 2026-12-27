@@ -174,6 +174,9 @@ static PackedData *packed_data = nullptr;
 static ZipArchive *zip_packed_data = nullptr;
 #endif
 static MessageQueue *message_queue = nullptr;
+#ifdef LIBGODOT_ENABLED
+static String host_working_directory;
+#endif
 
 #if defined(STEAMAPI_ENABLED)
 static SteamTracker *steam_tracker = nullptr;
@@ -292,6 +295,73 @@ static bool validate_extension_api = false;
 static String validate_extension_api_file;
 #endif
 bool profile_gpu = false;
+
+#ifdef LIBGODOT_ENABLED
+static void reset_library_state() {
+	// --path changes the process directory, including for the host.
+	if (!host_working_directory.is_empty()) {
+		OS::get_singleton()->set_cwd(host_working_directory);
+		host_working_directory = String();
+	}
+
+	MovieWriter::reset();
+	AudioDriverManager::reset();
+	DisplayServer::reset();
+	AccessibilityServer::reset();
+	SceneTree::reset_idle_callbacks();
+
+	display_driver = String();
+	tablet_driver = String();
+	text_driver = String();
+	accessibility_driver_name = String();
+	text_driver_idx = -1;
+	audio_driver_idx = -1;
+	accessibility_driver_idx = -1;
+	accessibility_mode = AccessibilityServerEnums::AccessibilityMode::ACCESSIBILITY_AUTO;
+	accessibility_mode_set = false;
+	locale = String();
+	log_file = String();
+	quit_after = 0;
+	show_help = false;
+	cmdline_tool = false;
+	single_window = false;
+	single_threaded_scene = false;
+	window_mode = DisplayServerEnums::WINDOW_MODE_WINDOWED;
+	window_orientation = DisplayServerEnums::SCREEN_LANDSCAPE;
+	window_vsync_mode = DisplayServerEnums::VSYNC_ENABLED;
+	window_flags = 0;
+	window_size = Size2i(1152, 648);
+	init_screen = DisplayServerEnums::SCREEN_PRIMARY;
+	init_fullscreen = false;
+	init_maximized = false;
+	init_windowed = false;
+	init_always_on_top = false;
+	init_use_custom_pos = false;
+	init_use_custom_screen = false;
+	init_custom_pos = Vector2();
+	init_embed_parent_window_id = 0;
+	use_custom_res = true;
+	force_res = false;
+#ifdef DEBUG_ENABLED
+	use_debug_profiler = false;
+	debug_collisions = false;
+	debug_paths = false;
+	debug_navigation = false;
+	debug_avoidance = false;
+	debug_canvas_item_redraw = false;
+	debug_mute_audio = false;
+#endif
+	fixed_fps = -1;
+	max_fps = -1;
+	frame_delay = 0;
+	audio_output_latency = 0;
+	disable_render_loop = false;
+	disable_vsync = false;
+	print_fps = false;
+	profile_gpu = false;
+	movie_writer = nullptr;
+}
+#endif
 
 // Constants.
 
@@ -988,11 +1058,15 @@ int Main::test_entrypoint(int argc, char *argv[], bool &tests_need_run) {
 
 Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_phase) {
 	GodotProfileZone("setup");
+	bool core_modules_initialized = false;
 	Thread::make_main_thread();
 	set_current_thread_safe_for_nodes(true);
 
 	OS::get_singleton()->initialize();
 
+#ifdef LIBGODOT_ENABLED
+	host_working_directory = OS::get_singleton()->get_cwd();
+#endif
 	CoreGlobals::print_ready = true;
 
 #if !defined(OVERRIDE_PATH_ENABLED) && !defined(TOOLS_ENABLED)
@@ -2273,6 +2347,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 
 	register_early_core_singletons();
 	initialize_modules(MODULE_INITIALIZATION_LEVEL_CORE);
+	core_modules_initialized = true;
 	register_core_extensions(); // core extensions must be registered after globals setup and before display
 
 	if (!editor) {
@@ -3083,6 +3158,9 @@ error:
 
 	unregister_core_driver_types();
 	unregister_core_extensions();
+	if (core_modules_initialized) {
+		uninitialize_modules(MODULE_INITIALIZATION_LEVEL_CORE);
+	}
 
 	memdelete(engine);
 	engine = nullptr;
@@ -3104,6 +3182,9 @@ error:
 
 	OS::get_singleton()->finalize_core();
 	locale = String();
+#ifdef LIBGODOT_ENABLED
+	reset_library_state();
+#endif
 
 	Thread::release_main_thread();
 
@@ -5484,5 +5565,17 @@ void Main::cleanup(bool p_force) {
 
 	_start_success = false;
 	initialized_module_level = MODULE_INITIALIZATION_LEVEL_CORE;
+#ifdef LIBGODOT_ENABLED
+	reset_library_state();
+	main_timer_sync = MainTimerSync();
+	last_ticks = 0;
+	frames = 0;
+	frame = 0;
+	hide_print_fps_attempts = 3;
+	force_redraw_requested = false;
+	physics_process_max = 0;
+	process_max = 0;
+	navigation_process_max = 0;
+#endif
 	Thread::release_main_thread();
 }

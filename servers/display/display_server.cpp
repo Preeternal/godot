@@ -2044,6 +2044,14 @@ Ref<Image> DisplayServer::_get_cursor_image_from_resource(const Ref<Resource> &p
 	return image;
 }
 
+void DisplayServer::reset() {
+	// Registration keeps the built-in fallback in the last slot.
+	server_create_functions[0] = server_create_functions[server_create_count - 1];
+	while (server_create_count > 1) {
+		server_create_functions[--server_create_count] = {};
+	}
+}
+
 void DisplayServer::register_create_function(const char *p_name, CreateFunction p_function, GetRenderingDriversFunction p_get_drivers) {
 	ERR_FAIL_COND(server_create_count == MAX_SERVERS);
 	// Headless display server is always last
