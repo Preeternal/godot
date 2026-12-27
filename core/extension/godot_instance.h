@@ -36,6 +36,7 @@
 class GodotInstance : public Object {
 	GDCLASS(GodotInstance, Object);
 
+	bool start_attempted = false;
 	bool started = false;
 
 protected:

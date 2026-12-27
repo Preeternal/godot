@@ -193,6 +193,9 @@ static XRServer *xr_server = nullptr;
 // We error out if setup2() doesn't turn this true
 static bool _start_success = false;
 
+// A library host may destroy the instance before setup2() completes.
+static ModuleInitializationLevel initialized_module_level = MODULE_INITIALIZATION_LEVEL_CORE;
+
 // Drivers
 
 String display_driver = "";
@@ -3320,6 +3323,7 @@ Error Main::setup2(bool p_show_boot_logo) {
 		OS::get_singleton()->benchmark_begin_measure("Servers", "Modules and Extensions");
 
 		initialize_modules(MODULE_INITIALIZATION_LEVEL_SERVERS);
+		initialized_module_level = MODULE_INITIALIZATION_LEVEL_SERVERS;
 		GDExtensionManager::get_singleton()->initialize_extensions(GDExtension::INITIALIZATION_LEVEL_SERVERS);
 
 		OS::get_singleton()->benchmark_end_measure("Servers", "Modules and Extensions");
@@ -3445,6 +3449,7 @@ Error Main::setup2(bool p_show_boot_logo) {
 			GDExtensionManager::get_singleton()->deinitialize_extensions(GDExtension::INITIALIZATION_LEVEL_SERVERS);
 			uninitialize_modules(MODULE_INITIALIZATION_LEVEL_SERVERS);
 			unregister_server_types();
+			initialized_module_level = MODULE_INITIALIZATION_LEVEL_CORE;
 
 			memdelete(input);
 			input = nullptr;
@@ -3835,6 +3840,7 @@ Error Main::setup2(bool p_show_boot_logo) {
 		OS::get_singleton()->benchmark_begin_measure("Scene", "Modules and Extensions");
 
 		initialize_modules(MODULE_INITIALIZATION_LEVEL_SCENE);
+		initialized_module_level = MODULE_INITIALIZATION_LEVEL_SCENE;
 		GDExtensionManager::get_singleton()->initialize_extensions(GDExtension::INITIALIZATION_LEVEL_SCENE);
 
 		OS::get_singleton()->benchmark_end_measure("Scene", "Modules and Extensions");
@@ -3859,6 +3865,7 @@ Error Main::setup2(bool p_show_boot_logo) {
 		OS::get_singleton()->benchmark_begin_measure("Editor", "Modules and Extensions");
 
 		initialize_modules(MODULE_INITIALIZATION_LEVEL_EDITOR);
+		initialized_module_level = MODULE_INITIALIZATION_LEVEL_EDITOR;
 		GDExtensionManager::get_singleton()->initialize_extensions(GDExtension::INITIALIZATION_LEVEL_EDITOR);
 
 		OS::get_singleton()->benchmark_end_measure("Editor", "Modules and Extensions");
@@ -5286,7 +5293,9 @@ void Main::cleanup(bool p_force) {
 		movie_writer = nullptr;
 	}
 
-	GDExtensionManager::get_singleton()->shutdown();
+	if (_start_success) {
+		GDExtensionManager::get_singleton()->shutdown();
+	}
 
 	if (TextServerManager::get_singleton()) {
 		for (int i = 0; i < TextServerManager::get_singleton()->get_interface_count(); i++) {
@@ -5320,7 +5329,9 @@ void Main::cleanup(bool p_force) {
 
 	WorkerThreadPool::get_singleton()->exit_languages_threads();
 
-	ScriptServer::finish_languages();
+	if (initialized_module_level >= MODULE_INITIALIZATION_LEVEL_SCENE) {
+		ScriptServer::finish_languages();
+	}
 
 	if (rendering_server) {
 		// Sync pending commands that may have been queued from a different thread during ScriptServer finalization
@@ -5339,42 +5350,60 @@ void Main::cleanup(bool p_force) {
 #endif // XR_DISABLED
 
 #ifdef TOOLS_ENABLED
-	GDExtensionManager::get_singleton()->deinitialize_extensions(GDExtension::INITIALIZATION_LEVEL_EDITOR);
-	uninitialize_modules(MODULE_INITIALIZATION_LEVEL_EDITOR);
-	unregister_editor_types();
+	if (initialized_module_level >= MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDExtensionManager::get_singleton()->deinitialize_extensions(GDExtension::INITIALIZATION_LEVEL_EDITOR);
+		uninitialize_modules(MODULE_INITIALIZATION_LEVEL_EDITOR);
+		unregister_editor_types();
+	}
 #endif
 
 	ImageLoader::cleanup();
 
-	GDExtensionManager::get_singleton()->deinitialize_extensions(GDExtension::INITIALIZATION_LEVEL_SCENE);
-	uninitialize_modules(MODULE_INITIALIZATION_LEVEL_SCENE);
+	if (initialized_module_level >= MODULE_INITIALIZATION_LEVEL_SCENE) {
+		GDExtensionManager::get_singleton()->deinitialize_extensions(GDExtension::INITIALIZATION_LEVEL_SCENE);
+		uninitialize_modules(MODULE_INITIALIZATION_LEVEL_SCENE);
 
-	unregister_platform_apis();
-	unregister_driver_types();
-	unregister_scene_types();
+		unregister_platform_apis();
+		unregister_driver_types();
+		unregister_scene_types();
 
-	finalize_theme_db();
+		finalize_theme_db();
+	}
 
 // Before deinitializing server extensions, finalize servers which may be loaded as extensions.
 #ifndef NAVIGATION_2D_DISABLED
-	NavigationServer2DManager::finalize_server();
-	NavigationServer2DManager::finalize_server_manager();
+	if (NavigationServer2D::get_singleton()) {
+		NavigationServer2DManager::finalize_server();
+	}
+	if (NavigationServer2DManager::get_singleton()) {
+		NavigationServer2DManager::finalize_server_manager();
+	}
 #endif // NAVIGATION_2D_DISABLED
 #ifndef NAVIGATION_3D_DISABLED
-	NavigationServer3DManager::finalize_server();
-	NavigationServer3DManager::finalize_server_manager();
+	if (NavigationServer3D::get_singleton()) {
+		NavigationServer3DManager::finalize_server();
+	}
+	if (NavigationServer3DManager::get_singleton()) {
+		NavigationServer3DManager::finalize_server_manager();
+	}
 #endif // NAVIGATION_3D_DISABLED
 
 #ifndef PHYSICS_2D_DISABLED
-	PhysicsServer2DManager::finalize_server();
+	if (PhysicsServer2D::get_singleton()) {
+		PhysicsServer2DManager::finalize_server();
+	}
 #endif // PHYSICS_2D_DISABLED
 #ifndef PHYSICS_3D_DISABLED
-	PhysicsServer3DManager::finalize_server();
+	if (PhysicsServer3D::get_singleton()) {
+		PhysicsServer3DManager::finalize_server();
+	}
 #endif // PHYSICS_3D_DISABLED
 
-	GDExtensionManager::get_singleton()->deinitialize_extensions(GDExtension::INITIALIZATION_LEVEL_SERVERS);
-	uninitialize_modules(MODULE_INITIALIZATION_LEVEL_SERVERS);
-	unregister_server_types();
+	if (initialized_module_level >= MODULE_INITIALIZATION_LEVEL_SERVERS) {
+		GDExtensionManager::get_singleton()->deinitialize_extensions(GDExtension::INITIALIZATION_LEVEL_SERVERS);
+		uninitialize_modules(MODULE_INITIALIZATION_LEVEL_SERVERS);
+		unregister_server_types();
+	}
 
 	EngineDebugger::deinitialize();
 
@@ -5410,10 +5439,14 @@ void Main::cleanup(bool p_force) {
 	memdelete(tsman);
 	tsman = nullptr;
 #ifndef PHYSICS_2D_DISABLED
-	PhysicsServer2DManager::finalize_server_manager();
+	if (PhysicsServer2DManager::get_singleton()) {
+		PhysicsServer2DManager::finalize_server_manager();
+	}
 #endif // PHYSICS_2D_DISABLED
 #ifndef PHYSICS_3D_DISABLED
-	PhysicsServer3DManager::finalize_server_manager();
+	if (PhysicsServer3DManager::get_singleton()) {
+		PhysicsServer3DManager::finalize_server_manager();
+	}
 #endif // PHYSICS_3D_DISABLED
 	memdelete(globals);
 	globals = nullptr;
@@ -5449,5 +5482,7 @@ void Main::cleanup(bool p_force) {
 
 	OS::get_singleton()->finalize_core();
 
+	_start_success = false;
+	initialized_module_level = MODULE_INITIALIZATION_LEVEL_CORE;
 	Thread::release_main_thread();
 }

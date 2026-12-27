@@ -30,7 +30,7 @@
 		<method name="iteration">
 			<return type="bool" />
 			<description>
-				Runs a single iteration of the main loop. Returns [code]true[/code] if the engine is attempting to quit.
+				Runs a single iteration of the main loop. Returns [code]true[/code] if the engine is attempting to quit or the main loop is not running.
 			</description>
 		</method>
 		<method name="pause">
@@ -48,7 +48,13 @@
 		<method name="start">
 			<return type="bool" />
 			<description>
-				Finishes this instance's startup sequence. Returns [code]true[/code] on success.
+				Finishes this instance's startup sequence. Call this only once, even if startup fails. Returns [code]true[/code] on success. Use [method is_started] to check whether a main loop is running.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<description>
+				Finalizes the main loop if it is running. Calling this again has no effect. The host must still call [code]libgodot_destroy_godot_instance[/code] to release the instance.
 			</description>
 		</method>
 	</methods>

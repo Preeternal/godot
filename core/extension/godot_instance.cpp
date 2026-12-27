@@ -41,6 +41,7 @@ void GodotInstance::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("start"), &GodotInstance::start);
 	ClassDB::bind_method(D_METHOD("is_started"), &GodotInstance::is_started);
 	ClassDB::bind_method(D_METHOD("iteration"), &GodotInstance::iteration);
+	ClassDB::bind_method(D_METHOD("stop"), &GodotInstance::stop);
 	ClassDB::bind_method(D_METHOD("focus_in"), &GodotInstance::focus_in);
 	ClassDB::bind_method(D_METHOD("focus_out"), &GodotInstance::focus_out);
 	ClassDB::bind_method(D_METHOD("pause"), &GodotInstance::pause);
@@ -62,16 +63,21 @@ bool GodotInstance::initialize(GDExtensionInitializationFunction p_init_func) {
 }
 
 bool GodotInstance::start() {
+	// Even a failed setup2() can leave partially initialized servers.
+	ERR_FAIL_COND_V_MSG(start_attempted, false, "GodotInstance can only be started once.");
+	start_attempted = true;
 	print_verbose("GodotInstance::start()");
-	Error err = Main::setup2();
-	if (err != OK) {
+	if (Main::setup2() != OK || Main::start() != EXIT_SUCCESS) {
 		return false;
 	}
-	started = Main::start() == EXIT_SUCCESS;
-	if (started) {
-		OS::get_singleton()->get_main_loop()->initialize();
+
+	// Some command-line actions finish successfully without creating a main loop.
+	MainLoop *main_loop = OS::get_singleton()->get_main_loop();
+	if (main_loop) {
+		started = true;
+		main_loop->initialize();
 	}
-	return started;
+	return true;
 }
 
 bool GodotInstance::is_started() {
@@ -79,16 +85,20 @@ bool GodotInstance::is_started() {
 }
 
 bool GodotInstance::iteration() {
+	if (!started) {
+		return true;
+	}
 	DisplayServer::get_singleton()->process_events();
 	return Main::iteration();
 }
 
 void GodotInstance::stop() {
-	print_verbose("GodotInstance::stop()");
-	if (started) {
-		OS::get_singleton()->get_main_loop()->finalize();
+	if (!started) {
+		return;
 	}
 	started = false;
+	print_verbose("GodotInstance::stop()");
+	OS::get_singleton()->get_main_loop()->finalize();
 }
 
 void GodotInstance::focus_out() {

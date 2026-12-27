@@ -32,19 +32,30 @@
 
 #include "core/extension/godot_instance.h"
 #include "core/extension/libgodot.h"
+#include "core/io/libgodot_logger.h"
 #include "main/main.h"
 
 static OS_Windows *os = nullptr;
 
 static GodotInstance *instance = nullptr;
 
-GDExtensionObjectPtr libgodot_create_godot_instance(int p_argc, char *p_argv[], GDExtensionInitializationFunction p_init_func) {
-	ERR_FAIL_COND_V_MSG(instance != nullptr, nullptr, "Only one Godot Instance may be created at a time.");
+GDExtensionObjectPtr libgodot_create_godot_instance(int p_argc, char *p_argv[], GDExtensionInitializationFunction p_init_func, LogCallbackFunction p_log_func, LogCallbackData p_log_data) {
+	ERR_FAIL_COND_V(p_argc < 1 || !p_argv || !p_argv[0] || !p_init_func, nullptr);
+
+	// Clearing the instance pointer does not reset process-wide engine state.
+	static bool setup_attempted = false;
+	ERR_FAIL_COND_V_MSG(setup_attempted, nullptr, "Only one Godot setup attempt is supported per process.");
+	setup_attempted = true;
 
 	os = new OS_Windows(GetModuleHandle(nullptr));
+	if (p_log_func) {
+		os->add_logger(memnew(LibGodotLogger(p_log_func, p_log_data)));
+	}
 
 	Error err = Main::setup(p_argv[0], p_argc - 1, &p_argv[1], false);
 	if (err != OK) {
+		delete os;
+		os = nullptr;
 		return nullptr;
 	}
 
@@ -52,6 +63,9 @@ GDExtensionObjectPtr libgodot_create_godot_instance(int p_argc, char *p_argv[], 
 	if (!instance->initialize(p_init_func)) {
 		memdelete(instance);
 		instance = nullptr;
+		Main::cleanup(true);
+		delete os;
+		os = nullptr;
 		return nullptr;
 	}
 
@@ -59,12 +73,14 @@ GDExtensionObjectPtr libgodot_create_godot_instance(int p_argc, char *p_argv[], 
 }
 
 void libgodot_destroy_godot_instance(GDExtensionObjectPtr p_godot_instance) {
-	GodotInstance *godot_instance = (GodotInstance *)p_godot_instance;
-	if (instance == godot_instance) {
-		godot_instance->stop();
-		memdelete(godot_instance);
-		// Note: When Godot Engine supports reinitialization, clear the instance pointer here.
-		//instance = nullptr;
-		Main::cleanup();
+	if (!instance || instance != p_godot_instance) {
+		return;
 	}
+	GodotInstance *current = instance;
+	instance = nullptr;
+	current->stop();
+	memdelete(current);
+	Main::cleanup(true);
+	delete os;
+	os = nullptr;
 }

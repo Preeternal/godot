@@ -1207,6 +1207,16 @@ OS_MacOS_NSApp::OS_MacOS_NSApp(const char *p_execpath, int p_argc, char **p_argv
 	sigaction(SIGINT, &action, nullptr);
 }
 
+OS_MacOS_NSApp::~OS_MacOS_NSApp() {
+	// The application can outlive LibGodot. The delegate holds a raw pointer to this OS.
+	if (delegate) {
+		[NSApp unregisterUserInterfaceItemSearchHandler:delegate];
+		if ([NSApp delegate] == delegate) {
+			[NSApp setDelegate:nil];
+		}
+	}
+}
+
 // MARK: - OS_MacOS_Headless
 
 void OS_MacOS_Headless::alert(const String &p_alert, const String &p_title) {
