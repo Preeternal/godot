@@ -17,6 +17,20 @@ runs:
         unzip 4.0.zip
         mv "regression-test-project-4.0" "test_project"
 
+    - name: Test native surface detachment without a host
+      shell: python3 {0}
+      run: |
+        from pathlib import Path
+
+        # Only a native host can supply a surface. Exercise the setter with null.
+        path = Path("test_project/AutomaticBugs/ValueCreator.gd")
+        source = path.read_text()
+        marker = "\tif ClassDB.can_instantiate(object_name):"
+        if source.count(marker) != 1:
+            raise SystemExit("Review the regression project's object argument generator")
+        detached = '\tif object_name == "RenderingNativeSurface":\n\t\treturn null\n'
+        path.write_text(source.replace(marker, detached + marker))
+
     # Editor is quite complicated piece of software, so it is easy to introduce bug here.
 
     - name: Open and close editor (Headless)

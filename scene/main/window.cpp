@@ -1546,10 +1546,10 @@ void Window::_native_surface_detach(bool p_complete) {
 void Window::set_native_surface(const Ref<RenderingNativeSurface> &p_surface) {
 	ERR_MAIN_THREAD_GUARD;
 	ERR_FAIL_COND(window_id == DisplayServerEnums::MAIN_WINDOW_ID);
-	ERR_FAIL_NULL(DisplayServerEmbedded::get_singleton());
 	if (p_surface == native_surface && (p_surface.is_null() || window_id != DisplayServerEnums::INVALID_WINDOW_ID)) {
 		return;
 	}
+	ERR_FAIL_NULL(DisplayServerEmbedded::get_singleton());
 	if (window_id != DisplayServerEnums::INVALID_WINDOW_ID) {
 		_clear_window();
 		if (window_id != DisplayServerEnums::INVALID_WINDOW_ID) {
