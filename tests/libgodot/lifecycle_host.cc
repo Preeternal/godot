@@ -43,10 +43,20 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <type_traits>
+
+using Create = GDExtensionObjectPtr (*)(int, char **, GDExtensionInitializationFunction);
+using CreateWithLogger = GDExtensionObjectPtr (*)(int, char **, GDExtensionInitializationFunction, void (*)(void *, const char *, bool), void *);
+static_assert(std::is_same_v<decltype(&libgodot_create_godot_instance), Create>);
+static_assert(std::is_same_v<decltype(&libgodot_create_godot_instance_with_logger), CreateWithLogger>);
+
+struct LogContext {
+	std::atomic<const char *> expected_message{ nullptr };
+	std::atomic<bool> scene_ready{ false };
+};
 
 static GDExtensionInterfaceGetProcAddress get_proc = nullptr;
-static std::atomic<const char *> expected_error{ nullptr };
-static std::atomic<bool> scene_ready{ false };
+static std::atomic<LogContext *> active_log{ nullptr };
 static int level = -1;
 
 static void check(bool p_condition, const char *p_message) {
@@ -79,13 +89,18 @@ static GDExtensionBool initialize_host(GDExtensionInterfaceGetProcAddress p_get_
 }
 
 static void log_message(LogCallbackData p_data, const char *p_message, bool p_error) {
-	check(p_data == &expected_error && p_message, "log callback context and message");
+	LogContext *log = active_log.load();
+	check(log && p_data == log && p_message, "log callback outside its instance lifetime or invalid context");
 	if (!p_error && strstr(p_message, "LIBGODOT_SCENE_READY")) {
-		scene_ready = true;
+		log->scene_ready = true;
 	}
+	const char *expected = log->expected_message.load();
 	if (p_error && strstr(p_message, "ERROR:")) {
-		const char *expected = expected_error.exchange(nullptr);
 		check(expected && strstr(p_message, expected), p_message);
+		log->expected_message = nullptr;
+	} else if (!p_error && expected && strstr(p_message, expected)) {
+		// Argument parsing reports invalid drivers through OS::print before initialization.
+		log->expected_message = nullptr;
 	}
 	fputs(p_message, p_error ? stderr : stdout);
 }
@@ -124,9 +139,10 @@ int main(int p_argc, char **p_argv) {
 		fprintf(stderr, "%s\n", dlerror());
 		return 1;
 	}
-	auto create = reinterpret_cast<decltype(&libgodot_create_godot_instance)>(dlsym(library, "libgodot_create_godot_instance"));
+	auto create = reinterpret_cast<Create>(dlsym(library, "libgodot_create_godot_instance"));
+	auto create_with_logger = reinterpret_cast<CreateWithLogger>(dlsym(library, "libgodot_create_godot_instance_with_logger"));
 	auto destroy = reinterpret_cast<decltype(&libgodot_destroy_godot_instance)>(dlsym(library, "libgodot_destroy_godot_instance"));
-	check(create && destroy, "resolve factory and destroy symbols");
+	check(create && create_with_logger && destroy, "resolve both factories and destroy before calling either ABI");
 	char executable[] = "libgodot-lifecycle";
 	char headless[] = "--headless";
 	char path[] = "--path";
@@ -139,40 +155,56 @@ int main(int p_argc, char **p_argv) {
 		check(getcwd(dir, sizeof(dir)) && strcmp(dir, original_dir) == 0, "restore host working directory");
 	};
 	destroy(nullptr);
-	check(!create(0, nullptr, initialize_host, nullptr, nullptr), "reject missing argv");
-	check(!create(4, args, nullptr, nullptr, nullptr), "reject missing initializer");
+	check(!create(0, nullptr, initialize_host), "reject missing argv");
+	check(!create_with_logger(4, args, nullptr, nullptr, nullptr), "reject missing initializer");
+	// Keep distinct contexts alive so a stale callback fails even during the next setup.
+	LogContext missing_driver, invalid_driver, rejected_host;
+	auto check_failure = [&](int p_count, char **p_args, GDExtensionInitializationFunction p_init, LogContext &p_log, const char *p_expected) {
+		p_log.expected_message = p_expected;
+		active_log = &p_log;
+		GDExtensionObjectPtr instance = create_with_logger(p_count, p_args, p_init, log_message, &p_log);
+		active_log = nullptr;
+		check(!instance && !get_proc, "reject setup before successful host initialization");
+		check(!p_log.expected_message.load(), p_expected);
+		check_directory();
+	};
 	if (recover) {
 		char driver[] = "--rendering-driver";
 		char invalid[] = "invalid-driver";
 		char *incomplete_args[] = { executable, headless, path, p_argv[2], driver, nullptr };
-		check(!create(5, incomplete_args, initialize_host, log_message, &expected_error), "reject missing rendering driver");
-		check_directory();
+		check_failure(5, incomplete_args, initialize_host, missing_driver, "Missing rendering driver argument");
 		char *invalid_args[] = { executable, headless, path, p_argv[2], driver, invalid, nullptr };
-		check(!create(6, invalid_args, initialize_host, log_message, &expected_error), "reject invalid rendering driver");
-		check(!get_proc, "invalid driver rejected before host initialization");
+		check_failure(6, invalid_args, initialize_host, invalid_driver, "Unknown rendering driver");
+		check(!create(6, invalid_args, initialize_host) && !get_proc, "plain create rejects invalid driver");
 		check_directory();
 	}
 	if (reject || recover) {
-		expected_error = "GDExtension initialization function";
-		check(!create(4, args, reject_host, log_message, &expected_error), "reject host initialization");
-		check(!expected_error.load(), "initialization error delivered");
-		check_directory();
+		check_failure(4, args, reject_host, rejected_host, "GDExtension initialization function");
 	}
+	constexpr int recreate_cycles = 3;
+	LogContext logs[recreate_cycles];
 	int cycles = reject ? 0 : 1;
 	if (recreate || recover) {
-		cycles = recreate ? 3 : 2;
+		cycles = recreate ? recreate_cycles : 2;
 	}
 	for (int cycle = 0; cycle < cycles; ++cycle) {
 		get_proc = nullptr;
-		scene_ready = false;
+		LogContext &log = logs[cycle];
+		const bool plain = (recreate && cycle == 1) || (recover && cycle == 0);
 		// Only the first engine should quit after its first frame.
 		const bool quit_after_frame = recreate && cycle == 0;
 		args[4] = quit_after_frame ? quit : nullptr;
-		GDExtensionObjectPtr instance = create(quit_after_frame ? 5 : 4, args, initialize_host, log_message, &expected_error);
+		const int count = quit_after_frame ? 5 : 4;
+		active_log = plain ? nullptr : &log;
+		GDExtensionObjectPtr instance = plain ? create(count, args, initialize_host) : create_with_logger(count, args, initialize_host, log_message, &log);
 		check(instance && get_proc && level == GDEXTENSION_INITIALIZATION_CORE, "create at core level");
-		expected_error = "Only one Godot setup attempt";
-		check(!create(4, args, initialize_host, nullptr, nullptr), "reject concurrent instance");
-		check(!expected_error.load(), "duplicate create error");
+		if (plain) {
+			check(!create_with_logger(4, args, initialize_host, log_message, &log), "reject concurrent logged instance");
+		} else {
+			log.expected_message = "Only one Godot setup attempt";
+			check(!create(4, args, initialize_host), "reject concurrent plain instance");
+			check(!log.expected_message.load(), "duplicate create error before start");
+		}
 		auto ptrcall = reinterpret_cast<GDExtensionInterfaceObjectMethodBindPtrcall>(get_proc("object_method_bind_ptrcall"));
 		check(ptrcall, "resolve ptrcall");
 		// Mobile hosts must be able to supply a window at CORE, before start().
@@ -197,29 +229,33 @@ int main(int p_argc, char **p_argv) {
 			check(result, "started state");
 			ptrcall(iteration, instance, nullptr, &result);
 			check(bool(result) == quit_after_frame, "quit flag belongs to the current instance");
-			check(scene_ready.load(), "fixture completed its checks in this instance");
-			if (stop || (recreate && cycle < 2)) {
+			if (!plain) {
+				check(log.scene_ready.load(), "fixture completed its checks in this instance");
+			}
+			if (stop || (recreate && cycle < cycles - 1)) {
 				ptrcall(stop_method, instance, nullptr, nullptr);
 				ptrcall(stop_method, instance, nullptr, nullptr);
 				ptrcall(is_started, instance, nullptr, &result);
 				check(!result, "stopped state");
 				ptrcall(iteration, instance, nullptr, &result);
 				check(result, "iteration after stop");
-				expected_error = "GodotInstance can only be started once";
+				if (!plain) {
+					log.expected_message = "GodotInstance can only be started once";
+				}
 				ptrcall(start, instance, nullptr, &result);
 				check(!result, "reject repeated start");
 			}
 		}
 		destroy(instance);
+		active_log = nullptr;
 		check_directory();
 		check(level == -1, "all initialized levels released");
-		check(!expected_error.load(), "expected lifecycle error delivered");
+		check(!log.expected_message.load(), "expected lifecycle error delivered");
 		if (recreate || recover) {
 			fprintf(stderr, "Completed cycle %d\n", cycle + 1);
 		}
 	}
 	destroy(nullptr);
-	check(!expected_error.load(), "expected error delivered to log callback");
 	printf("LIBGODOT_LIFECYCLE_OK %s\n", p_argv[3]);
 	// Keep the image loaded because Objective-C classes cannot be unloaded.
 	return 0;

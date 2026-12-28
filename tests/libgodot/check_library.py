@@ -23,6 +23,8 @@ def library_manifest(
         raise ValueError(f"Library is missing or empty: {library}")
     create = "libgodot_create_godot_instance_android" if platform == "android" else "libgodot_create_godot_instance"
     required = {create, "libgodot_destroy_godot_instance"}
+    if platform != "android":
+        required.add("libgodot_create_godot_instance_with_logger")
     defined = set()
     sdl_symbols = {"SDL_IsTablet", "SDL_IsTV"}
     for line in symbols.read_text().splitlines():

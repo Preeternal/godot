@@ -12,6 +12,11 @@ from check_library import library_manifest
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPERS = ROOT / "tests/libgodot"
+APPLE_EXPORTS = [
+    "libgodot_create_godot_instance",
+    "libgodot_create_godot_instance_with_logger",
+    "libgodot_destroy_godot_instance",
+]
 
 
 class LibraryContract(unittest.TestCase):
@@ -22,11 +27,11 @@ class LibraryContract(unittest.TestCase):
         self.library = self.root / "libgodot.dylib"
         self.library.write_bytes(b"library fixture")
         self.symbols = self.root / "symbols.txt"
-        self.symbols.write_text("0000 T _libgodot_create_godot_instance\n0010 T _libgodot_destroy_godot_instance\n")
+        self.symbols.write_text("".join(f"0000 T _{name}\n" for name in APPLE_EXPORTS))
 
     def test_defined_c_exports(self):
         result = library_manifest(self.library, self.symbols, "macos", "a" * 40, "template_debug", "shared_library")
-        self.assertIn("libgodot_destroy_godot_instance", result["exports"])
+        self.assertEqual(result["exports"], APPLE_EXPORTS)
 
     def test_ios_archive_requires_public_sdl_definitions(self):
         exports = self.symbols.read_text()
@@ -47,7 +52,7 @@ class LibraryContract(unittest.TestCase):
             self.library, self.symbols, "ios", "a" * 40, "template_release", "static_library", True
         )
         self.assertEqual(result["ios_sdl_symbols"], sorted(sdl))
-        self.assertEqual(result["exports"], ["libgodot_create_godot_instance", "libgodot_destroy_godot_instance"])
+        self.assertEqual(result["exports"], APPLE_EXPORTS)
 
     def test_ios_referenced_device_helpers_need_definitions(self):
         exports = self.symbols.read_text() + "0000 T _SDL_IsTablet\n0000 T _SDL_IsTV\n"
@@ -65,11 +70,13 @@ class LibraryContract(unittest.TestCase):
                 self.assertIn(helper, result["ios_sdl_symbols"])
 
     def test_undefined_or_mangled_exports_fail(self):
-        for symbol in ("U _libgodot_create_godot_instance", "T __Z_libgodot_create_godot_instance"):
-            with self.subTest(symbol=symbol):
-                self.symbols.write_text(symbol + "\n0010 T _libgodot_destroy_godot_instance\n")
-                with self.assertRaises(ValueError):
-                    library_manifest(self.library, self.symbols, "macos", "a" * 40, "template_debug", "shared_library")
+        exports = self.symbols.read_text()
+        for name in APPLE_EXPORTS:
+            for replacement in ("", f"U _{name}", f"T __Z_{name}"):
+                with self.subTest(name=name, replacement=replacement):
+                    self.symbols.write_text(exports.replace(f"T _{name}\n", f"{replacement}\n"))
+                    with self.assertRaisesRegex(ValueError, name):
+                        library_manifest(self.library, self.symbols, "macos", "a" * 40, "template_debug", "shared_library")
 
     def test_android_uses_platform_entry_point(self):
         with self.assertRaises(ValueError):

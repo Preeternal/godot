@@ -39,7 +39,11 @@ static OS_Windows *os = nullptr;
 
 static GodotInstance *instance = nullptr;
 
-GDExtensionObjectPtr libgodot_create_godot_instance(int p_argc, char *p_argv[], GDExtensionInitializationFunction p_init_func, LogCallbackFunction p_log_func, LogCallbackData p_log_data) {
+GDExtensionObjectPtr libgodot_create_godot_instance(int p_argc, char *p_argv[], GDExtensionInitializationFunction p_init_func) {
+	return libgodot_create_godot_instance_with_logger(p_argc, p_argv, p_init_func, nullptr, nullptr);
+}
+
+GDExtensionObjectPtr libgodot_create_godot_instance_with_logger(int p_argc, char *p_argv[], GDExtensionInitializationFunction p_init_func, LogCallbackFunction p_log_func, LogCallbackData p_log_data) {
 	ERR_FAIL_COND_V(p_argc < 1 || !p_argv || !p_argv[0] || !p_init_func, nullptr);
 
 	// Clearing the instance pointer does not reset process-wide engine state.
