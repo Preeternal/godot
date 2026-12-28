@@ -76,7 +76,9 @@ class LibraryContract(unittest.TestCase):
                 with self.subTest(name=name, replacement=replacement):
                     self.symbols.write_text(exports.replace(f"T _{name}\n", f"{replacement}\n"))
                     with self.assertRaisesRegex(ValueError, name):
-                        library_manifest(self.library, self.symbols, "macos", "a" * 40, "template_debug", "shared_library")
+                        library_manifest(
+                            self.library, self.symbols, "macos", "a" * 40, "template_debug", "shared_library"
+                        )
 
     def test_android_uses_platform_entry_point(self):
         with self.assertRaises(ValueError):
