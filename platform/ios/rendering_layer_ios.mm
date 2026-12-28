@@ -42,6 +42,11 @@ Ref<RenderingNativeSurfaceApple> RenderingNativeSurfaceApple::create(uint64_t p_
 		layer_class = [CAMetalLayer class];
 	}
 #endif
+#ifdef ANGLE_ENABLED
+	if (driver == "opengl3_angle") {
+		layer_class = [CAMetalLayer class];
+	}
+#endif
 #ifdef GLES3_ENABLED
 	if (driver == "opengl3") {
 		layer_class = [CAEAGLLayer class];

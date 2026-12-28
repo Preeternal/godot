@@ -48,6 +48,17 @@ jobs:
               bin/obj/main/main."$suffix" bin/obj/servers/display/display_server_embedded."$suffix"
           done
 
+      - name: Check optional Simulator ANGLE objects and reject device builds
+        shell: bash
+        run: |
+          options=(platform=ios arch=arm64 target=template_release library_type=static_library angle=yes vulkan=no opengl3=yes accesskit=no)
+          if scons -n "${options[@]}" simulator=no > angle-device.log 2>&1; then exit 1; fi
+          grep -F 'angle=yes requires arm64 iOS Simulator' angle-device.log
+          suffix=ios.template_release.arm64.simulator.angle.o
+          scons "${options[@]}" simulator=yes metal=no extra_suffix=angle \
+            bin/obj/platform/ios/{rendering_layer_ios,display_server_embedded_ios}."$suffix" \
+            bin/obj/thirdparty/glad/gl."$suffix" bin/obj/drivers/gles3/rasterizer_gles3."$suffix"
+
       - name: Download pre-built AccessKit
         shell: sh
         id: accesskit-sdk

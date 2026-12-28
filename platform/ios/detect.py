@@ -71,6 +71,7 @@ def get_flags():
         "target": "template_debug",
         "use_volk": False,
         "metal": True,
+        "angle": False,
         "supported": ["library", "metal", "mono"],
         "builtin_pcre2_with_jit": False,
     }
@@ -83,6 +84,14 @@ def configure(env: "SConsEnvironment"):
     if env["library_type"] == "static_library" and env["generate_bundle"]:
         print_error("An iOS LibGodot archive has no app entry point. Use generate_bundle=no.")
         sys.exit(255)
+
+    if env["angle"]:
+        if not (env["simulator"] and env["arch"] == "arm64" and env["library_type"] == "static_library" and env["opengl3"]):
+            print_error("angle=yes requires arm64 iOS Simulator LibGodot with opengl3=yes.")
+            sys.exit(255)
+        # The framework links the static ANGLE libraries after SCons produces the engine archive.
+        env.Prepend(CPPPATH=["#thirdparty/angle/include"])
+        env.Append(CPPDEFINES=["ANGLE_ENABLED", "EGL_STATIC", "GLAD_GLES2"])
 
     # Validate arch.
     supported_arches = ["x86_64", "arm64"]

@@ -3,19 +3,20 @@ from misc.utility.scons_hints import *
 
 Import("env")
 
-if env["platform"] in ["macos", "windows", "linuxbsd"]:
+ios_angle = env["platform"] == "ios" and env["angle"]
+if env["platform"] in ["macos", "windows", "linuxbsd"] or ios_angle:
     # Thirdparty source files
     thirdparty_dir = "#thirdparty/glad/"
     thirdparty_sources = ["gl.c"]
 
     env.Prepend(CPPPATH=[thirdparty_dir])
 
-    env.Append(CPPDEFINES=["GLAD_ENABLED"])
-    if env["platform"] == "linuxbsd":
-        thirdparty_sources += ["egl.c"]
-        env.Append(CPPDEFINES=["EGL_ENABLED", "GLAD_GLES2"])
-    else:
-        if env["angle"]:
+    # Embedded iOS must load GLAD from the selected provider before its first framebuffer.
+    if not ios_angle:
+        env.Append(CPPDEFINES=["GLAD_ENABLED"])
+        if env["platform"] == "linuxbsd":
+            thirdparty_sources += ["egl.c"]
+        if env["platform"] == "linuxbsd" or env["angle"]:
             env.Append(CPPDEFINES=["EGL_ENABLED", "GLAD_GLES2"])
 
     thirdparty_sources = [thirdparty_dir + file for file in thirdparty_sources]

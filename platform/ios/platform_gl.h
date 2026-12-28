@@ -35,5 +35,9 @@
 #define GLES_API_ENABLED // Allow using GLES.
 #endif
 
+#ifdef ANGLE_ENABLED
+#include <thirdparty/glad/glad/gl.h> // IWYU pragma: export.
+#else
 #include <ES3/gl.h> // IWYU pragma: export.
+#endif
 #endif

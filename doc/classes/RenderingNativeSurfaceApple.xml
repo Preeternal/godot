@@ -13,7 +13,7 @@
 			<return type="RenderingNativeSurfaceApple" />
 			<param index="0" name="layer" type="int" />
 			<description>
-				For native hosts only. Pass [code]0[/code] to create a layer for the selected driver, or pass a live [code]CAMetalLayer *[/code] for Metal or [code]CAEAGLLayer *[/code] for OpenGL ES. Keep the pointer valid throughout this call. An invalid address can crash the process. Returns [code]null[/code] for an incompatible layer, an unsupported driver, or builds other than iOS LibGodot.
+				For native hosts only. Pass [code]0[/code] to create a layer for the selected driver, or pass a live [code]CAMetalLayer *[/code] for Metal or ANGLE (optional on arm64 iOS Simulator), or [code]CAEAGLLayer *[/code] for system OpenGL ES. Keep the pointer valid throughout this call. An invalid address can crash the process. Returns [code]null[/code] for an incompatible layer, an unsupported driver, or builds other than iOS LibGodot.
 			</description>
 		</method>
 		<method name="get_layer">
