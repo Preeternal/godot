@@ -446,6 +446,9 @@ void DisplayServerEmbeddedIOS::gl_window_make_current(int p_window_id) {
 		return;
 	}
 	if ([EAGLContext currentContext] != context) {
+		// A failed switch must not present the previous window on the next swap.
+		current = DisplayServerEnums::INVALID_WINDOW_ID;
+		GLES3::TextureStorage::system_fbo = 0;
 		ERR_FAIL_COND(![EAGLContext setCurrentContext:context]);
 	}
 	current = window_can_draw(p_window_id) ? p_window_id : DisplayServerEnums::INVALID_WINDOW_ID;
@@ -467,6 +470,12 @@ void DisplayServerEmbeddedIOS::release_rendering_thread() {
 #endif
 
 DisplayServerEmbeddedIOS::~DisplayServerEmbeddedIOS() {
+#ifdef METAL_ENABLED
+	if (device) {
+		// The render thread has stopped. Reclaim the device before freeing screens and finalizing it.
+		device->make_current();
+	}
+#endif
 	for (int id : get_window_list()) {
 		_detach_window(id);
 	}
