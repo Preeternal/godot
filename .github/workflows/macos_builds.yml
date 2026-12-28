@@ -67,22 +67,10 @@ jobs:
             echo "ACCESSKIT_ENABLED=no" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Setup Vulkan SDK
-        id: vulkan-sdk
-        run: |
-          if sh misc/scripts/install_vulkan_sdk_macos.sh; then
-            echo "VULKAN_ENABLED=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::macOS: Vulkan SDK installation failed, building without Vulkan support."
-            echo "VULKAN_ENABLED=no" >> "$GITHUB_OUTPUT"
-          fi
-        continue-on-error: true
-
-      - name: Diagnose Vulkan SDK and MoltenVK
-        continue-on-error: true
+      - name: Install Vulkan SDK and verify static MoltenVK
         shell: bash
         run: |
-          echo "Host $(uname -m), vulkan=${{ steps.vulkan-sdk.outputs.VULKAN_ENABLED }}, VULKAN_SDK=${VULKAN_SDK:-unset}"
+          sh misc/scripts/install_vulkan_sdk_macos.sh
           python3 -B - <<'PY'
           import subprocess
           from pathlib import Path
@@ -90,39 +78,31 @@ jobs:
           import methods  # Load first because methods and platform_methods import each other.
           from platform_methods import detect_mvk
 
-          sdk = Path.home() / "VulkanSDK"
-          print(f"SDK directories under {sdk}: {sorted(p.name for p in sdk.glob('*') if p.is_dir()) or 'none'}")
-          binaries = set()
-          for path in sorted(sdk.rglob("*MoltenVK*")):
-              if path.suffix == ".xcframework":
-                  print(path)
-              elif path.is_file() and (path.name == "MoltenVK" or path.suffix in (".a", ".dylib")):
-                  binaries.add(path)
-
-          for variant in ("macos-arm64_x86_64", "macos-x86_64", "macos-arm64"):
-              root = detect_mvk({"vulkan_sdk_path": ""}, variant)
-              archive = Path(variant) / "libMoltenVK.a"
-              print(f"SCons lookup {archive}: {root or 'not found'}")
-              if root:
-                  binaries.add(Path(root) / archive)
-
-          for binary in sorted(binaries):
-              result = subprocess.run(["lipo", "-archs", binary], capture_output=True, text=True)
-              print(f"{binary}: {result.stdout.strip() or result.stderr.strip()}")
+          # Match the universal-first search in platform/macos/detect.py for each target.
+          for arch in ("x86_64", "arm64"):
+              for variant in ("macos-arm64_x86_64", f"macos-{arch}"):
+                  root = detect_mvk({"vulkan_sdk_path": ""}, variant)
+                  if root:
+                      archive = Path(root) / variant / "libMoltenVK.a"
+                      subprocess.run(["lipo", archive, "-verify_arch", arch], check=True)
+                      print(f"{archive}: {arch} OK")
+                      break
+              else:
+                  raise SystemExit(f"No static MoltenVK for {arch}. Check SDK component com.lunarg.vulkan.moltenvk.")
           PY
 
       - name: Compilation (x86_64)
         uses: ./.github/actions/godot-build
         with:
           # Silence warning about Metal not being supported in x86_64 builds using `metal=no`.
-          scons-flags: ${{ env.SCONS_FLAGS }} ${{ matrix.scons-flags }} arch=x86_64 vulkan=${{ steps.vulkan-sdk.outputs.VULKAN_ENABLED }} accesskit=${{ steps.accesskit-sdk.outputs.ACCESSKIT_ENABLED }} angle=${{ steps.angle-sdk.outputs.ANGLE_ENABLED }} metal=no
+          scons-flags: ${{ env.SCONS_FLAGS }} ${{ matrix.scons-flags }} arch=x86_64 vulkan=yes accesskit=${{ steps.accesskit-sdk.outputs.ACCESSKIT_ENABLED }} angle=${{ steps.angle-sdk.outputs.ANGLE_ENABLED }} metal=no
           platform: macos
           target: ${{ matrix.target }}
 
       - name: Compilation (arm64)
         uses: ./.github/actions/godot-build
         with:
-          scons-flags: ${{ env.SCONS_FLAGS }} ${{ matrix.scons-flags }} arch=arm64 vulkan=${{ steps.vulkan-sdk.outputs.VULKAN_ENABLED }} accesskit=${{ steps.accesskit-sdk.outputs.ACCESSKIT_ENABLED }} angle=${{ steps.angle-sdk.outputs.ANGLE_ENABLED }}
+          scons-flags: ${{ env.SCONS_FLAGS }} ${{ matrix.scons-flags }} arch=arm64 vulkan=yes accesskit=${{ steps.accesskit-sdk.outputs.ACCESSKIT_ENABLED }} angle=${{ steps.angle-sdk.outputs.ANGLE_ENABLED }}
           platform: macos
           target: ${{ matrix.target }}
 

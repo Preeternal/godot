@@ -42,7 +42,10 @@ curl -L "https://sdk.lunarg.com/sdk/download/latest/mac/vulkan-sdk.zip" -o /tmp/
 unzip /tmp/vulkan-sdk.zip -d /tmp
 
 if [ -d "/tmp/vulkansdk-macOS-$new_ver_full.app" ]; then
-	/tmp/vulkansdk-macOS-$new_ver_full.app/Contents/MacOS/vulkansdk-macOS-$new_ver_full --accept-licenses --default-answer --confirm-command install
+	# The core SDK alone no longer includes the static MoltenVK XCFramework.
+	/tmp/vulkansdk-macOS-$new_ver_full.app/Contents/MacOS/vulkansdk-macOS-$new_ver_full \
+		--accept-licenses --default-answer --confirm-command install \
+		com.lunarg.vulkan.core com.lunarg.vulkan.moltenvk
 	rm -rf /tmp/vulkansdk-macOS-$new_ver_full.app
 else
 	echo "Couldn't install the Vulkan SDK, the unzipped contents may no longer match what this script expects."
