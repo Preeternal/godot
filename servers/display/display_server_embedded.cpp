@@ -180,7 +180,7 @@ void DisplayServerEmbedded::_dispatch_input_events(const Ref<InputEvent> &p_even
 		return;
 	}
 	Ref<InputEventFromWindow> event = p_event;
-	const int64_t id = event.is_valid() ? event->get_window_id() : DisplayServerEnums::MAIN_WINDOW_ID;
+	const int64_t id = event.is_valid() ? event->get_window_id() : int64_t(DisplayServerEnums::MAIN_WINDOW_ID);
 	if (id < 0 || id >= server->next_id) {
 		return;
 	}
