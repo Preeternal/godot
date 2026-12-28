@@ -86,7 +86,9 @@ def configure(env: "SConsEnvironment"):
         sys.exit(255)
 
     if env["angle"]:
-        if not (env["simulator"] and env["arch"] == "arm64" and env["library_type"] == "static_library" and env["opengl3"]):
+        if not (
+            env["simulator"] and env["arch"] == "arm64" and env["library_type"] == "static_library" and env["opengl3"]
+        ):
             print_error("angle=yes requires arm64 iOS Simulator LibGodot with opengl3=yes.")
             sys.exit(255)
         # The framework links the static ANGLE libraries after SCons produces the engine archive.
