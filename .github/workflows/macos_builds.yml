@@ -78,6 +78,39 @@ jobs:
           fi
         continue-on-error: true
 
+      - name: Diagnose Vulkan SDK and MoltenVK
+        continue-on-error: true
+        shell: bash
+        run: |
+          echo "Host $(uname -m), vulkan=${{ steps.vulkan-sdk.outputs.VULKAN_ENABLED }}, VULKAN_SDK=${VULKAN_SDK:-unset}"
+          python3 -B - <<'PY'
+          import subprocess
+          from pathlib import Path
+
+          import methods  # Load first because methods and platform_methods import each other.
+          from platform_methods import detect_mvk
+
+          sdk = Path.home() / "VulkanSDK"
+          print(f"SDK directories under {sdk}: {sorted(p.name for p in sdk.glob('*') if p.is_dir()) or 'none'}")
+          binaries = set()
+          for path in sorted(sdk.rglob("*MoltenVK*")):
+              if path.suffix == ".xcframework":
+                  print(path)
+              elif path.is_file() and (path.name == "MoltenVK" or path.suffix in (".a", ".dylib")):
+                  binaries.add(path)
+
+          for variant in ("macos-arm64_x86_64", "macos-x86_64", "macos-arm64"):
+              root = detect_mvk({"vulkan_sdk_path": ""}, variant)
+              archive = Path(variant) / "libMoltenVK.a"
+              print(f"SCons lookup {archive}: {root or 'not found'}")
+              if root:
+                  binaries.add(Path(root) / archive)
+
+          for binary in sorted(binaries):
+              result = subprocess.run(["lipo", "-archs", binary], capture_output=True, text=True)
+              print(f"{binary}: {result.stdout.strip() or result.stderr.strip()}")
+          PY
+
       - name: Compilation (x86_64)
         uses: ./.github/actions/godot-build
         with:
