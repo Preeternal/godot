@@ -71,12 +71,19 @@ def get_flags():
         "target": "template_debug",
         "use_volk": False,
         "metal": True,
-        "supported": ["metal", "mono"],
+        "supported": ["library", "metal", "mono"],
         "builtin_pcre2_with_jit": False,
     }
 
 
 def configure(env: "SConsEnvironment"):
+    if env["library_type"] == "shared_library":
+        print_error("iOS LibGodot requires library_type=static_library.")
+        sys.exit(255)
+    if env["library_type"] == "static_library" and env["generate_bundle"]:
+        print_error("An iOS LibGodot archive has no app entry point. Use generate_bundle=no.")
+        sys.exit(255)
+
     # Validate arch.
     supported_arches = ["x86_64", "arm64"]
     validate_arch(env["arch"], get_name(), supported_arches)
@@ -204,6 +211,9 @@ def configure(env: "SConsEnvironment"):
         )
         env.Prepend(CPPPATH=["#thirdparty/spirv-cross"])
 
+    if env["vulkan"] and env["library_type"] == "static_library":
+        print_warning("The embedded iOS display driver supports Metal and OpenGL ES. Disabling Vulkan.")
+        env["vulkan"] = False
     if env["vulkan"] and env["simulator"]:
         print_warning("iOS Simulator does not support the Vulkan rendering driver")
         env["vulkan"] = False

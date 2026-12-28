@@ -160,17 +160,27 @@ bool DisplayServerEmbedded::detach_native_surface(int64_t p_window_id) {
 	return true;
 }
 
+void DisplayServerEmbedded::_resize_on_render_thread(int p_id, Size2i p_size) {
+	const Size2i actual = _resize_window(p_id, p_size);
+	if (actual.x > 0 && actual.y > 0) {
+		windows[p_id].size = actual;
+	}
+}
+
 void DisplayServerEmbedded::resize_window(const Size2i &p_size, int p_id) {
 	ERR_FAIL_COND(!Thread::is_main_thread());
 	WindowData *window = windows.getptr(p_id);
 	if (!window || window->state != WindowData::ACTIVE || p_size.x <= 0 || p_size.y <= 0 || p_size == window->size) {
 		return;
 	}
-	sync_embedded_windows();
-	window->size = p_size;
+	const Size2i previous = window->size;
+	_run_on_render_thread(callable_mp(this, &DisplayServerEmbedded::_resize_on_render_thread).bind(p_id, p_size));
+	if (window->size == previous) {
+		return;
+	}
 	const Callable callback = window->rect_changed;
 	if (callback.is_valid()) {
-		callback.call(Rect2i(Point2i(), p_size));
+		callback.call(Rect2i(Point2i(), window->size));
 	}
 }
 

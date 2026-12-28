@@ -31,8 +31,10 @@
 #import "apple_embedded.h"
 
 #include "core/object/class_db.h"
+#ifndef LIBGODOT_ENABLED
 #import "drivers/apple_embedded/godot_app_delegate_service_apple_embedded.h"
 #import "drivers/apple_embedded/godot_view_controller.h"
+#endif
 
 #import <CoreHaptics/CoreHaptics.h>
 #import <UIKit/UIKit.h>
@@ -170,6 +172,9 @@ void AppleEmbedded::stop_haptic_engine() {
 }
 
 void AppleEmbedded::alert(const char *p_alert, const char *p_title) {
+#ifdef LIBGODOT_ENABLED
+	NSLog(@"%s: %s", p_title, p_alert);
+#else
 	NSString *title = [NSString stringWithUTF8String:p_title];
 	NSString *message = [NSString stringWithUTF8String:p_alert];
 
@@ -182,6 +187,7 @@ void AppleEmbedded::alert(const char *p_alert, const char *p_title) {
 	[alert addAction:button];
 
 	[GDTAppDelegateService.viewController presentViewController:alert animated:YES completion:nil];
+#endif
 }
 
 String AppleEmbedded::get_model() const {

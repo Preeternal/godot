@@ -8,39 +8,44 @@ from platform_methods import combine_libs_apple_embedded, setup_swift_builder
 
 Import("env")
 
-swift_files = Glob("*.swift")
-swift_file_names = list(map(lambda f: f.name, swift_files))
-
-mm_files = Glob("*.mm")
-mm_file_names = list(map(lambda f: f.name, mm_files))
-
 env_ios = env.Clone()
-
-# Configure Swift builder
-additional_swift_file_names = ["../../drivers/apple_embedded/godot_swiftui_view_controller.swift"]
-apple_platform = env["APPLE_PLATFORM"]
-sdk_path = env["APPLE_SDK_PATH"]
-current_path = Dir(".").abspath
-bridging_header_filename = "bridging_header_ios.h"
-# The Swift sources are compiled together into a single object that's linked into the library.
-swift_module = setup_swift_builder(
-    env_ios,
-    apple_platform,
-    sdk_path,
-    current_path,
-    bridging_header_filename,
-    swift_file_names + additional_swift_file_names,
-)
-
-# Enable module support
 env_ios.Append(CCFLAGS=["-fmodules", "-fcxx-modules"])
 
-ios_lib = env_ios.add_library("ios", mm_file_names + list(swift_module))
+# The host owns the application entry point and view hierarchy.
+library_files = ["libgodot_ios.mm", "rendering_layer_ios.mm", "display_server_embedded_ios.mm"]
+if env["library_type"] == "static_library":
+    env_ios.Prepend(CPPPATH=["#thirdparty/metal-cpp"])
+    ios_lib = env_ios.add_library("ios", ["os_ios.mm", *library_files])
+else:
+    swift_files = Glob("*.swift")
+    swift_file_names = list(map(lambda f: f.name, swift_files))
+
+    mm_files = Glob("*.mm", exclude=library_files)
+    mm_file_names = list(map(lambda f: f.name, mm_files))
+
+    # Configure Swift builder
+    additional_swift_file_names = ["../../drivers/apple_embedded/godot_swiftui_view_controller.swift"]
+    apple_platform = env["APPLE_PLATFORM"]
+    sdk_path = env["APPLE_SDK_PATH"]
+    current_path = Dir(".").abspath
+    bridging_header_filename = "bridging_header_ios.h"
+    # The Swift sources are compiled together into a single object that's linked into the library.
+    swift_module = setup_swift_builder(
+        env_ios,
+        apple_platform,
+        sdk_path,
+        current_path,
+        bridging_header_filename,
+        swift_file_names + additional_swift_file_names,
+    )
+
+    ios_lib = env_ios.add_library("ios", mm_file_names + list(swift_module))
+
+    # Build the Swift->ObjC interop header before any ObjC++ source that #imports it.
+    env_ios.Depends(ios_lib, env_ios["SWIFT_OBJC_HEADER_TARGET"])
+
 if "LIBS_EXTERNAL" in env_ios:
     env_ios.Depends(ios_lib, env_ios["LIBS_EXTERNAL"])
-
-# Build the Swift->ObjC interop header before any ObjC++ source that #imports it.
-env_ios.Depends(ios_lib, env_ios["SWIFT_OBJC_HEADER_TARGET"])
 
 combine_command = env_ios.CommandNoCache(
     "#bin/libgodot" + env_ios["LIBSUFFIX"], [ios_lib] + env_ios["LIBS"], env.Run(combine_libs_apple_embedded)

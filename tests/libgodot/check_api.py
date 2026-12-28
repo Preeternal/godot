@@ -1,4 +1,4 @@
-"""Check the lifecycle and Android host bindings in the Godot 4.8 editor API dump."""
+"""Check the lifecycle and mobile host bindings in the Godot 4.8 editor API dump."""
 
 import argparse
 import json
@@ -29,6 +29,10 @@ CONTRACT: dict[str, dict[str, MethodContract]] = {
         "get_width": (3905245786, "uint32", (), False),
         "get_height": (3905245786, "uint32", (), False),
     },
+    "RenderingNativeSurfaceApple": {
+        "create": (4233771684, "RenderingNativeSurfaceApple", ("uint64",), True),
+        "get_layer": (2455072627, "uint64", (), False),
+    },
 }
 
 
@@ -45,6 +49,7 @@ def validate_api(api: dict[str, Any]) -> list[str]:
         ("DisplayServerEmbedded", "DisplayServer", False),
         ("RenderingNativeSurface", "RefCounted", True),
         ("RenderingNativeSurfaceAndroid", "RenderingNativeSurface", True),
+        ("RenderingNativeSurfaceApple", "RenderingNativeSurface", True),
     ):
         entry = classes[name]
         if entry["inherits"] != parent or entry["is_refcounted"] != refcounted:

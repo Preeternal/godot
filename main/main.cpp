@@ -86,6 +86,7 @@
 
 #include "modules/register_module_types.h"
 #include "platform/android/api/rendering_native_surface_android.h"
+#include "platform/ios/api/rendering_native_surface_apple.h"
 #include "platform/register_platform_apis.h"
 
 // 2D
@@ -763,6 +764,7 @@ void Main::print_help(const char *p_binary) {
 static void register_native_surface_types() {
 	GDREGISTER_ABSTRACT_CLASS(RenderingNativeSurface);
 	GDREGISTER_ABSTRACT_CLASS(RenderingNativeSurfaceAndroid);
+	GDREGISTER_ABSTRACT_CLASS(RenderingNativeSurfaceApple);
 	GDREGISTER_ABSTRACT_CLASS(DisplayServer);
 	GDREGISTER_ABSTRACT_CLASS(DisplayServerEmbedded);
 }

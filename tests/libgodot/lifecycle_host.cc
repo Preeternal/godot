@@ -175,9 +175,11 @@ int main(int p_argc, char **p_argv) {
 		check(!expected_error.load(), "duplicate create error");
 		auto ptrcall = reinterpret_cast<GDExtensionInterfaceObjectMethodBindPtrcall>(get_proc("object_method_bind_ptrcall"));
 		check(ptrcall, "resolve ptrcall");
-		// Android hosts must be able to supply a window at CORE, before start().
+		// Mobile hosts must be able to supply a window at CORE, before start().
 		auto set_surface = method("set_native_surface", 2894024005, "DisplayServerEmbedded");
 		method("create", 2917955269, "RenderingNativeSurfaceAndroid");
+		method("create", 4233771684, "RenderingNativeSurfaceApple");
+		method("get_layer", 2455072627, "RenderingNativeSurfaceApple");
 		const GDExtensionConstTypePtr surface_args[] = { nullptr };
 		ptrcall(set_surface, nullptr, surface_args, nullptr);
 		auto iteration = method("iteration", 2240911060);

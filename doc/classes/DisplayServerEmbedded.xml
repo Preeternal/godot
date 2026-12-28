@@ -4,7 +4,7 @@
 		Display server for windows supplied by an embedding application.
 	</brief_description>
 	<description>
-		An Android LibGodot host selects the [code]embedded[/code] display driver with [code]opengl3[/code]. Supply the main surface before [method GodotInstance.start]. Use [method Window.set_native_surface] for additional windows. Call these methods on the Godot main thread.
+		The [code]embedded[/code] display driver supports [code]opengl3[/code] on Android and iOS, and [code]metal[/code] on supported iOS devices. Supply the main surface before [method GodotInstance.start]. Use [method Window.set_native_surface] for additional windows. Call these methods on the Godot main thread.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -28,6 +28,7 @@
 			<param index="1" name="id" type="int" />
 			<description>
 				Reports the new size in pixels of the host window identified by [param id]. Ignores nonpositive dimensions and windows that have started detaching.
+				On iOS, update the layer geometry first. OpenGL ES uses the pixel dimensions of the allocated renderbuffer. Metal uses [param size] directly.
 			</description>
 		</method>
 		<method name="set_native_surface" qualifiers="static">

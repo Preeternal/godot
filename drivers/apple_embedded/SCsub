@@ -12,6 +12,12 @@ env_apple_embedded = env.Clone()
 # Enable module support
 env_apple_embedded.Append(CCFLAGS=["-fmodules", "-fcxx-modules"])
 
+if env["platform"] == "ios" and env["library_type"] == "static_library":
+    # The UIKit app delegate and SwiftUI scene belong to the standalone runner.
+    env_apple_embedded.add_source_files(env_apple_embedded.drivers_sources, "apple_embedded.mm")
+    env_apple_embedded.add_source_files(env_apple_embedded.drivers_sources, "os_apple_embedded.mm")
+    Return()
+
 # Configure Swift builder
 apple_platform = env["APPLE_PLATFORM"]
 sdk_path = env["APPLE_SDK_PATH"]

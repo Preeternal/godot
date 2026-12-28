@@ -42,6 +42,24 @@ TEST_FORCE_LINK(test_rendering_native_surface)
 #include "servers/rendering/rendering_server.h"
 
 #include "platform/android/api/rendering_native_surface_android.h"
+#include "platform/ios/api/rendering_native_surface_apple.h"
+
+TEST_CASE("[RenderingNativeSurface] Apple host bindings") {
+	const StringName apple_surface = "RenderingNativeSurfaceApple";
+	CHECK(ClassDB::is_parent_class(apple_surface, "RenderingNativeSurface"));
+	CHECK(ClassDB::is_abstract(apple_surface));
+	const MethodBind *create = ClassDB::get_method(apple_surface, "create");
+	REQUIRE(create != nullptr);
+	CHECK(create->is_static());
+	REQUIRE(create->get_argument_count() == 1);
+	CHECK(create->get_argument_type(0) == Variant::INT);
+	CHECK(create->get_return_info().class_name == apple_surface);
+	CHECK(ClassDB::get_method(apple_surface, "get_layer") != nullptr);
+#if !defined(IOS_ENABLED) || !defined(LIBGODOT_ENABLED)
+	CHECK(RenderingNativeSurfaceApple::create(0).is_null());
+	CHECK(RenderingNativeSurfaceApple::create(1).is_null());
+#endif
+}
 
 TEST_CASE("[RenderingNativeSurface] Android host bindings") {
 	const StringName android_surface = "RenderingNativeSurfaceAndroid";
@@ -80,6 +98,8 @@ public:
 class Server : public DisplayServerEmbedded {
 public:
 	bool fail_attach = false;
+	bool fail_resize = false;
+	Size2i backing_size;
 	bool fail_detach = false;
 	int detach_count = 0;
 	int completed = 0;
@@ -91,6 +111,13 @@ public:
 	bool _attach_window(int p_id, const Ref<RenderingNativeSurface> &p_surface, Size2i &r_size) override {
 		r_size = Size2i(640, 480);
 		return !fail_attach;
+	}
+	Size2i _resize_window(int p_id, const Size2i &p_size) override {
+		CHECK(RS::get_singleton()->is_on_render_thread());
+		if (fail_resize) {
+			return Size2i();
+		}
+		return backing_size == Size2i() ? p_size : backing_size;
 	}
 	bool _detach_window(int p_id) override {
 		CHECK(RS::get_singleton()->is_on_render_thread());
@@ -175,6 +202,13 @@ TEST_CASE("[DisplayServerEmbedded] Resize, failed detach, retry and stale window
 	CHECK(server->detach_count == 2);
 	server->resize_window(Size2i(1, 1), 1);
 	CHECK(server->window_get_size(2) == Size2i(640, 480));
+	server->fail_resize = true;
+	server->resize_window(Size2i(966, 1806), 2);
+	CHECK(server->window_get_size(2) == Size2i(640, 480));
+	server->fail_resize = false;
+	server->backing_size = Size2i(966, 1805);
+	server->resize_window(Size2i(966, 1806), 2);
+	CHECK(server->window_get_size(2) == server->backing_size);
 	CHECK(server->get_window_list().size() == 2);
 	memdelete(server);
 	CHECK(main_surface->get_reference_count() == 1);
@@ -210,6 +244,9 @@ TEST_CASE("[SceneTree][DisplayServerEmbedded] Child attachment never resizes the
 	CHECK(RS::get_singleton()->viewport_get_update_mode(window->get_viewport_rid()) == RSE::VIEWPORT_UPDATE_WHEN_VISIBLE);
 	server->resize_window(Size2i(320, 240), window->get_window_id());
 	CHECK(window->get_size() == Size2i(320, 240));
+	server->backing_size = Size2i(966, 1805);
+	server->resize_window(Size2i(966, 1806), window->get_window_id());
+	CHECK(window->get_size() == server->backing_size);
 	CHECK(server->window_get_size() == Size2i(640, 480));
 	server->window_set_input_event_callback(callable_mp(server, &Server::on_input), 1);
 	Ref<InputEventScreenTouch> touch;

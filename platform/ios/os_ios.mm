@@ -30,7 +30,11 @@
 
 #import "os_ios.h"
 
+#ifdef LIBGODOT_ENABLED
+#include "display_server_embedded_ios.h"
+#else
 #import "display_server_ios.h"
+#endif
 
 #ifdef IOS_ENABLED
 
@@ -40,7 +44,11 @@ OS_IOS *OS_IOS::get_singleton() {
 
 OS_IOS::OS_IOS() :
 		OS_AppleEmbedded() {
+#ifdef LIBGODOT_ENABLED
+	register_embedded_ios_driver();
+#else
 	DisplayServerIOS::register_ios_driver();
+#endif
 }
 
 OS_IOS::~OS_IOS() {}

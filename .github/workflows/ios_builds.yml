@@ -30,6 +30,24 @@ jobs:
       - name: Setup Python and SCons
         uses: ./.github/actions/godot-deps
 
+      - name: Compile LibGodot host and layer objects (arm64)
+        shell: bash
+        run: |
+          for simulator in no yes; do
+            suffix=ios.template_release.arm64
+            metal=yes
+            if [[ "$simulator" == yes ]]; then
+              suffix+=.simulator
+              metal=no
+            fi
+            suffix+=.embedded.o
+            scons platform=ios arch=arm64 target=template_release library_type=static_library \
+              simulator="$simulator" metal="$metal" vulkan=no opengl3=yes accesskit=no extra_suffix=embedded \
+              bin/obj/platform/ios/{api/api,api/rendering_native_surface_apple,os_ios,libgodot_ios,rendering_layer_ios,display_server_embedded_ios}."$suffix" \
+              bin/obj/drivers/apple_embedded/{os_apple_embedded,apple_embedded}."$suffix" \
+              bin/obj/main/main."$suffix" bin/obj/servers/display/display_server_embedded."$suffix"
+          done
+
       - name: Download pre-built AccessKit
         shell: sh
         id: accesskit-sdk

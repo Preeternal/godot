@@ -63,12 +63,14 @@ class DisplayServerEmbedded : public DisplayServer {
 
 	static void _dispatch_input_events(const Ref<InputEvent> &p_event);
 	void _attach_on_render_thread(int p_id);
+	void _resize_on_render_thread(int p_id, Size2i p_size);
 	void _detach_on_render_thread(int p_id);
 	void _run_on_render_thread(const Callable &p_operation);
 
 protected:
 	static void _bind_methods();
 	virtual bool _attach_window(int p_id, const Ref<RenderingNativeSurface> &p_surface, Size2i &r_size) = 0;
+	virtual Size2i _resize_window(int p_id, const Size2i &p_size) { return p_size; }
 	virtual bool _detach_window(int p_id) = 0;
 	Error initialize();
 

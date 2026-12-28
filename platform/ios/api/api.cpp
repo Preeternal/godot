@@ -30,7 +30,7 @@
 
 #include "api.h"
 
-#if defined(IOS_ENABLED)
+#if defined(IOS_ENABLED) && !defined(LIBGODOT_ENABLED)
 
 void register_ios_api() {
 	godot_apple_embedded_plugins_initialize();
@@ -45,4 +45,4 @@ void unregister_ios_api() {
 void register_ios_api() {}
 void unregister_ios_api() {}
 
-#endif // IOS_ENABLED
+#endif // IOS_ENABLED && !LIBGODOT_ENABLED

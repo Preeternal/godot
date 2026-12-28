@@ -1,0 +1,311 @@
+/**************************************************************************/
+/*  display_server_embedded_ios.mm                                        */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "display_server_embedded_ios.h"
+
+#include "api/rendering_native_surface_apple.h"
+
+#include "servers/display/display_server_embedded.h"
+
+#ifdef METAL_ENABLED
+#include "drivers/metal/rendering_context_driver_metal.h"
+#include "servers/rendering/renderer_rd/renderer_compositor_rd.h"
+#include "servers/rendering/rendering_device.h"
+#endif
+
+#ifdef GLES3_ENABLED
+#include "drivers/gles3/rasterizer_gles3.h"
+#include "drivers/gles3/storage/texture_storage.h"
+
+#import <OpenGLES/EAGL.h>
+#endif
+
+#import <QuartzCore/QuartzCore.h>
+
+class DisplayServerEmbeddedIOS : public DisplayServerEmbedded {
+	GDSOFTCLASS(DisplayServerEmbeddedIOS, DisplayServerEmbedded);
+
+#ifdef METAL_ENABLED
+	RenderingContextDriverMetal *metal = nullptr;
+	RenderingDevice *device = nullptr;
+	DisplayServerEnums::VSyncMode vsync = DisplayServerEnums::VSYNC_ENABLED;
+#endif
+
+#ifdef GLES3_ENABLED
+	struct Framebuffer {
+		// Borrowed from the surface retained by DisplayServerEmbedded until detach.
+		void *layer = nullptr;
+		GLuint framebuffer = 0;
+		GLuint color = 0;
+		GLuint depth = 0;
+
+		void clear() {
+			glDeleteFramebuffers(1, &framebuffer);
+			glDeleteRenderbuffers(1, &color);
+			glDeleteRenderbuffers(1, &depth);
+		}
+	};
+
+	EAGLContext *context = nil;
+	HashMap<int, Framebuffer> buffers;
+	int current = DisplayServerEnums::INVALID_WINDOW_ID;
+
+	Size2i _allocate_framebuffer(int p_id, void *p_layer);
+#endif
+
+	bool _attach_window(int p_id, const Ref<RenderingNativeSurface> &p_surface, Size2i &r_size) override;
+	Size2i _resize_window(int p_id, const Size2i &p_size) override;
+	bool _detach_window(int p_id) override;
+
+public:
+	static DisplayServer *create(const String &p_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Point2i *p_position, const Size2i &p_size, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent, Error &r_error);
+	static Vector<String> get_drivers();
+#ifdef GLES3_ENABLED
+	void gl_window_make_current(int p_window_id) override;
+	void release_rendering_thread() override;
+	void swap_buffers() override;
+#endif
+	~DisplayServerEmbeddedIOS() override;
+};
+
+void register_embedded_ios_driver() {
+	DisplayServer::register_create_function("embedded", DisplayServerEmbeddedIOS::create, DisplayServerEmbeddedIOS::get_drivers);
+}
+
+Vector<String> DisplayServerEmbeddedIOS::get_drivers() {
+	Vector<String> drivers;
+#ifdef METAL_ENABLED
+	drivers.push_back("metal");
+#endif
+#ifdef GLES3_ENABLED
+	drivers.push_back("opengl3");
+#endif
+	return drivers;
+}
+
+DisplayServer *DisplayServerEmbeddedIOS::create(const String &p_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Point2i *p_position, const Size2i &p_size, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent, Error &r_error) {
+	DisplayServerEmbeddedIOS *server = memnew(DisplayServerEmbeddedIOS);
+	r_error = ERR_UNAVAILABLE;
+#ifdef METAL_ENABLED
+	if (p_driver == "metal") {
+		server->vsync = p_vsync_mode;
+		server->metal = memnew(RenderingContextDriverMetal);
+		r_error = server->metal->initialize();
+		if (r_error == OK) {
+			r_error = server->initialize();
+		}
+		if (r_error == OK) {
+			RendererCompositorRD::make_current();
+		}
+	}
+#endif
+#ifdef GLES3_ENABLED
+	if (p_driver == "opengl3") {
+		server->context = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES3];
+		if (server->context) {
+			r_error = server->initialize();
+		}
+		if (r_error == OK) {
+			RasterizerGLES3::make_current(false);
+		}
+	}
+#endif
+	return server;
+}
+
+bool DisplayServerEmbeddedIOS::_attach_window(int p_id, const Ref<RenderingNativeSurface> &p_surface, Size2i &r_size) {
+	Ref<RenderingNativeSurfaceApple> surface = p_surface;
+	if (surface.is_null()) {
+		return false;
+	}
+	CALayer *layer = (__bridge CALayer *)surface->get_native_id();
+#ifdef METAL_ENABLED
+	if (metal) {
+		if (![layer isKindOfClass:[CAMetalLayer class]]) {
+			return false;
+		}
+		const CGSize points = layer.bounds.size;
+		r_size = Size2i(Math::round(points.width * layer.contentsScale), Math::round(points.height * layer.contentsScale));
+		if (r_size.x <= 0 || r_size.y <= 0) {
+			return false;
+		}
+		RenderingContextDriverMetal::WindowPlatformData data = { (__bridge CA::MetalLayer *)layer };
+		if (metal->window_create(p_id, &data) != OK) {
+			return false;
+		}
+		metal->window_set_size(p_id, r_size.x, r_size.y);
+		metal->window_set_vsync_mode(p_id, vsync);
+		if (p_id == DisplayServerEnums::MAIN_WINDOW_ID) {
+			device = memnew(RenderingDevice);
+			if (device->initialize(metal, p_id) != OK) {
+				metal->window_destroy(p_id);
+				return false;
+			}
+		}
+		if (device->screen_create(p_id) != OK) {
+			metal->window_destroy(p_id);
+			return false;
+		}
+		return true;
+	}
+#endif
+#ifdef GLES3_ENABLED
+	if ([layer isKindOfClass:[CAEAGLLayer class]]) {
+		r_size = _allocate_framebuffer(p_id, surface->get_native_id());
+		return r_size != Size2i();
+	}
+#endif
+	return false;
+}
+
+Size2i DisplayServerEmbeddedIOS::_resize_window(int p_id, const Size2i &p_size) {
+#ifdef METAL_ENABLED
+	if (metal) {
+		// The host has already converted its view size to pixels.
+		metal->window_set_size(p_id, p_size.x, p_size.y);
+		return p_size;
+	}
+#endif
+#ifdef GLES3_ENABLED
+	return _allocate_framebuffer(p_id, buffers[p_id].layer);
+#else
+	return Size2i();
+#endif
+}
+
+bool DisplayServerEmbeddedIOS::_detach_window(int p_id) {
+#ifdef METAL_ENABLED
+	if (metal) {
+		// screen_free waits for in-flight frames before releasing the swap chain.
+		if (device->screen_free(p_id) != OK) {
+			return false;
+		}
+		metal->window_destroy(p_id);
+		return true;
+	}
+#endif
+#ifdef GLES3_ENABLED
+	if (![EAGLContext setCurrentContext:context]) {
+		return false;
+	}
+	glFinish();
+	buffers[p_id].clear();
+	buffers.erase(p_id);
+	if (current == p_id) {
+		current = DisplayServerEnums::INVALID_WINDOW_ID;
+		GLES3::TextureStorage::system_fbo = 0;
+	}
+	return true;
+#else
+	return false;
+#endif
+}
+
+#ifdef GLES3_ENABLED
+Size2i DisplayServerEmbeddedIOS::_allocate_framebuffer(int p_id, void *p_layer) {
+	ERR_FAIL_COND_V(![EAGLContext setCurrentContext:context], Size2i());
+	CAEAGLLayer *layer = (__bridge CAEAGLLayer *)p_layer;
+	Framebuffer next;
+	next.layer = p_layer;
+	glGenRenderbuffers(1, &next.color);
+	glBindRenderbuffer(GL_RENDERBUFFER, next.color);
+	if (![context renderbufferStorage:GL_RENDERBUFFER fromDrawable:layer]) {
+		next.clear();
+		ERR_FAIL_V_MSG(Size2i(), "Cannot allocate the embedded OpenGL ES drawable.");
+	}
+
+	// Read pixels from the allocated storage. CALayer bounds are in points.
+	GLint width = 0;
+	GLint height = 0;
+	glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &width);
+	glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &height);
+	glGenFramebuffers(1, &next.framebuffer);
+	glBindFramebuffer(GL_FRAMEBUFFER, next.framebuffer);
+	glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, next.color);
+	glGenRenderbuffers(1, &next.depth);
+	glBindRenderbuffer(GL_RENDERBUFFER, next.depth);
+	glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, width, height);
+	glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, next.depth);
+	if (width <= 0 || height <= 0 || glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+		next.clear();
+		glBindFramebuffer(GL_FRAMEBUFFER, GLES3::TextureStorage::system_fbo);
+		ERR_FAIL_V_MSG(Size2i(), "Incomplete embedded OpenGL ES framebuffer.");
+	}
+
+	if (Framebuffer *old = buffers.getptr(p_id)) {
+		old->clear();
+	}
+	buffers.insert(p_id, next);
+	current = p_id;
+	GLES3::TextureStorage::system_fbo = next.framebuffer;
+	return Size2i(width, height);
+}
+
+void DisplayServerEmbeddedIOS::gl_window_make_current(int p_window_id) {
+	if (!context || p_window_id == DisplayServerEnums::INVALID_WINDOW_ID) {
+		return;
+	}
+	if ([EAGLContext currentContext] != context) {
+		ERR_FAIL_COND(![EAGLContext setCurrentContext:context]);
+	}
+	current = window_can_draw(p_window_id) ? p_window_id : DisplayServerEnums::INVALID_WINDOW_ID;
+	GLES3::TextureStorage::system_fbo = current == DisplayServerEnums::INVALID_WINDOW_ID ? 0 : buffers[current].framebuffer;
+}
+
+void DisplayServerEmbeddedIOS::swap_buffers() {
+	if (current != DisplayServerEnums::INVALID_WINDOW_ID && window_can_draw(current)) {
+		glBindRenderbuffer(GL_RENDERBUFFER, buffers[current].color);
+		ERR_FAIL_COND(![context presentRenderbuffer:GL_RENDERBUFFER]);
+	}
+}
+
+void DisplayServerEmbeddedIOS::release_rendering_thread() {
+	if (context && [EAGLContext currentContext] == context) {
+		[EAGLContext setCurrentContext:nil];
+	}
+}
+#endif
+
+DisplayServerEmbeddedIOS::~DisplayServerEmbeddedIOS() {
+	for (int id : get_window_list()) {
+		_detach_window(id);
+	}
+#ifdef METAL_ENABLED
+	if (device) {
+		memdelete(device);
+	}
+	if (metal) {
+		memdelete(metal);
+	}
+#endif
+#ifdef GLES3_ENABLED
+	release_rendering_thread();
+#endif
+}

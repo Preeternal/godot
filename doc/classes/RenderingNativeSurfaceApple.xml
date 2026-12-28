@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="RenderingNativeSurfaceApple" inherits="RenderingNativeSurface" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Rendering surface backed by an iOS Core Animation layer.
+	</brief_description>
+	<description>
+		The surface retains its layer until the last reference to the surface is released. The host manages the layer's placement in its view hierarchy. Set the bounds in points and the contents scale before attaching the surface. Pass pixel dimensions to [method DisplayServerEmbedded.resize_window].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create" qualifiers="static">
+			<return type="RenderingNativeSurfaceApple" />
+			<param index="0" name="layer" type="int" />
+			<description>
+				For native hosts only. Pass [code]0[/code] to create a layer for the selected driver, or pass a live [code]CAMetalLayer *[/code] for Metal or [code]CAEAGLLayer *[/code] for OpenGL ES. Keep the pointer valid throughout this call. An invalid address can crash the process. Returns [code]null[/code] for an incompatible layer, an unsupported driver, or builds other than iOS LibGodot.
+			</description>
+		</method>
+		<method name="get_layer">
+			<return type="int" />
+			<description>
+				Returns the layer pointer as an integer without acquiring another reference.
+			</description>
+		</method>
+	</methods>
+</class>
