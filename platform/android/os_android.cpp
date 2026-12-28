@@ -974,7 +974,7 @@ OS_Android::OS_Android(GodotJavaWrapper *p_godot_java, GodotIOJavaWrapper *p_god
 	if (godot_java) {
 		DisplayServerAndroid::register_android_driver();
 	}
-#if defined(LIBGODOT_ENABLED) && defined(GLES3_ENABLED)
+#if defined(LIBGODOT_ENABLED) && (defined(GLES3_ENABLED) || defined(VULKAN_ENABLED))
 	else {
 		DisplayServerEmbeddedAndroid::register_driver();
 	}
