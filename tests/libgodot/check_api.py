@@ -7,7 +7,8 @@ from typing import Any
 
 # Existing godot-cpp callers resolve these hashes. Hashes alone do not distinguish
 # a native pointer from a 32-bit dimension, so check the exact integer metadata.
-CONTRACT = {
+MethodContract = tuple[int, str | None, tuple[str, ...], bool]
+CONTRACT: dict[str, dict[str, MethodContract]] = {
     "GodotInstance": {
         **{name: (2240911060, "bool", (), False) for name in ("start", "is_started", "iteration")},
         **{name: (3218959716, None, (), False) for name in ("stop", "focus_in", "focus_out", "pause", "resume")},
