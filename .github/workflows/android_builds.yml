@@ -63,6 +63,10 @@ jobs:
       - name: Setup Python and SCons
         uses: ./.github/actions/godot-deps
 
+      - name: Check embedded EGL drawable sizes on host
+        if: matrix.cache-name == 'android-template-arm64'
+        run: python3 -B tests/libgodot/check_drawables.py
+
       - name: Download pre-built AccessKit
         shell: sh
         id: accesskit-sdk

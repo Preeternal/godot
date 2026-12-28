@@ -48,6 +48,7 @@ class DisplayServerEmbeddedAndroid : public DisplayServerEmbedded {
 
 	bool _initialize_egl();
 	bool _make_current(EGLSurface p_surface);
+	Size2i _get_surface_size(EGLSurface p_surface) const;
 	bool _attach_window(int p_id, const Ref<RenderingNativeSurface> &p_surface, Size2i &r_size) override;
 	bool _detach_window(int p_id) override;
 	static DisplayServer *_create(const String &p_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Point2i *p_position, const Size2i &p_size, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent, Error &r_error);
@@ -55,6 +56,7 @@ class DisplayServerEmbeddedAndroid : public DisplayServerEmbedded {
 
 public:
 	static void register_driver();
+	Size2i window_get_size(int p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
 	void gl_window_make_current(int p_window_id) override;
 	void release_rendering_thread() override;
 	void swap_buffers() override;

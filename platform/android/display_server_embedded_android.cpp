@@ -91,6 +91,24 @@ bool DisplayServerEmbeddedAndroid::_make_current(EGLSurface p_surface) {
 	return true;
 }
 
+Size2i DisplayServerEmbeddedAndroid::_get_surface_size(EGLSurface p_surface) const {
+	EGLint width = 0;
+	EGLint height = 0;
+	if (!eglQuerySurface(display, p_surface, EGL_WIDTH, &width) ||
+			!eglQuerySurface(display, p_surface, EGL_HEIGHT, &height)) {
+		ERR_FAIL_V_MSG(Size2i(), vformat("Cannot query embedded surface size (EGL error %d).", eglGetError()));
+	}
+	return Size2i(width, height);
+}
+
+Size2i DisplayServerEmbeddedAndroid::window_get_size(int p_window) const {
+	if (!window_can_draw(p_window)) {
+		return Size2i();
+	}
+	// The host's resize notification may arrive before EGL switches buffers.
+	return _get_surface_size(surfaces[p_window]);
+}
+
 bool DisplayServerEmbeddedAndroid::_attach_window(int p_id, const Ref<RenderingNativeSurface> &p_surface, Size2i &r_size) {
 	Ref<RenderingNativeSurfaceAndroid> surface = p_surface;
 	if (surface.is_null() || surface->get_width() > INT32_MAX || surface->get_height() > INT32_MAX) {
@@ -101,12 +119,13 @@ bool DisplayServerEmbeddedAndroid::_attach_window(int p_id, const Ref<RenderingN
 	}
 	EGLSurface target = eglCreateWindowSurface(display, config, static_cast<ANativeWindow *>(surface->get_native_id()), nullptr);
 	ERR_FAIL_COND_V_MSG(target == EGL_NO_SURFACE, false, vformat("Cannot attach embedded window %d (EGL error %d).", p_id, eglGetError()));
-	if (!_make_current(target)) {
+	// Do not discard the first host resize if the drawable still has its old size.
+	r_size = _get_surface_size(target);
+	if (r_size.x <= 0 || r_size.y <= 0 || !_make_current(target)) {
 		eglDestroySurface(display, target);
 		return false;
 	}
 	surfaces.insert(p_id, target);
-	r_size = Size2i(surface->get_width(), surface->get_height());
 	return true;
 }
 
