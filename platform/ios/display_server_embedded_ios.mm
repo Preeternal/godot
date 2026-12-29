@@ -229,7 +229,7 @@ class DisplayServerEmbeddedIOS : public DisplayServerEmbedded {
 	HashMap<int, Framebuffer> buffers;
 	int current = DisplayServerEnums::INVALID_WINDOW_ID;
 
-	Size2i _allocate_framebuffer(int p_id, void *p_layer);
+	Size2i _allocate_framebuffer(int p_id, Framebuffer &r_buffer);
 #endif
 
 	bool _attach_window(int p_id, const Ref<RenderingNativeSurface> &p_surface, Size2i &r_size) override;
@@ -338,8 +338,17 @@ bool DisplayServerEmbeddedIOS::_attach_window(int p_id, const Ref<RenderingNativ
 #endif
 #ifdef GLES3_ENABLED
 	if ([layer isKindOfClass:[CAEAGLLayer class]]) {
-		r_size = _allocate_framebuffer(p_id, surface->get_native_id());
-		return r_size != Size2i();
+		Framebuffer buffer;
+		buffer.layer = surface->get_native_id();
+		r_size = _allocate_framebuffer(p_id, buffer);
+		if (r_size == Size2i()) {
+			if (buffer.color) {
+				buffer.clear();
+			}
+			return false;
+		}
+		buffers.insert(p_id, buffer);
+		return true;
 	}
 #endif
 	return false;
@@ -354,7 +363,7 @@ Size2i DisplayServerEmbeddedIOS::_resize_window(int p_id, const Size2i &p_size) 
 	}
 #endif
 #ifdef GLES3_ENABLED
-	return _allocate_framebuffer(p_id, buffers[p_id].layer);
+	return _allocate_framebuffer(p_id, buffers[p_id]);
 #else
 	return Size2i();
 #endif
@@ -389,7 +398,7 @@ bool DisplayServerEmbeddedIOS::_detach_window(int p_id) {
 }
 
 #ifdef GLES3_ENABLED
-Size2i DisplayServerEmbeddedIOS::_allocate_framebuffer(int p_id, void *p_layer) {
+Size2i DisplayServerEmbeddedIOS::_allocate_framebuffer(int p_id, Framebuffer &r_buffer) {
 	ERR_FAIL_COND_V(![EAGLContext setCurrentContext:context], Size2i());
 #ifdef ANGLE_ENABLED
 	if (p_id == DisplayServerEnums::MAIN_WINDOW_ID && !buffers.has(p_id)) {
@@ -404,40 +413,36 @@ Size2i DisplayServerEmbeddedIOS::_allocate_framebuffer(int p_id, void *p_layer) 
 		ERR_FAIL_COND_V_MSG(version < GLAD_MAKE_VERSION(3, 0), Size2i(), "Cannot load system GLES 3 for EAGL.");
 	}
 #endif
-	CAEAGLLayer *layer = (__bridge CAEAGLLayer *)p_layer;
-	Framebuffer next;
-	next.layer = p_layer;
-	glGenRenderbuffers(1, &next.color);
-	glBindRenderbuffer(GL_RENDERBUFFER, next.color);
-	if (![context renderbufferStorage:GL_RENDERBUFFER fromDrawable:layer]) {
-		next.clear();
-		ERR_FAIL_V_MSG(Size2i(), "Cannot allocate the embedded OpenGL ES drawable.");
+	// A CAEAGLLayer already backed by a color renderbuffer rejects a second one on Simulator.
+	// Resize the existing attachments in place and keep their names until detach.
+	if (!r_buffer.color) {
+		glGenRenderbuffers(1, &r_buffer.color);
+		glGenRenderbuffers(1, &r_buffer.depth);
+		glGenFramebuffers(1, &r_buffer.framebuffer);
 	}
+	glBindRenderbuffer(GL_RENDERBUFFER, r_buffer.color);
+	[CATransaction begin];
+	const BOOL allocated = [context renderbufferStorage:GL_RENDERBUFFER fromDrawable:(__bridge CAEAGLLayer *)r_buffer.layer];
+	[CATransaction commit];
+	ERR_FAIL_COND_V_MSG(!allocated, Size2i(), "Cannot allocate the embedded OpenGL ES drawable.");
 
 	// Read pixels from the allocated storage. CALayer bounds are in points.
 	GLint width = 0;
 	GLint height = 0;
 	glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &width);
 	glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &height);
-	glGenFramebuffers(1, &next.framebuffer);
-	glBindFramebuffer(GL_FRAMEBUFFER, next.framebuffer);
-	glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, next.color);
-	glGenRenderbuffers(1, &next.depth);
-	glBindRenderbuffer(GL_RENDERBUFFER, next.depth);
+	glBindRenderbuffer(GL_RENDERBUFFER, r_buffer.depth);
 	glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, width, height);
-	glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, next.depth);
+	glBindFramebuffer(GL_FRAMEBUFFER, r_buffer.framebuffer);
+	glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, r_buffer.color);
+	glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, r_buffer.depth);
 	if (width <= 0 || height <= 0 || glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-		next.clear();
 		glBindFramebuffer(GL_FRAMEBUFFER, GLES3::TextureStorage::system_fbo);
 		ERR_FAIL_V_MSG(Size2i(), "Incomplete embedded OpenGL ES framebuffer.");
 	}
 
-	if (Framebuffer *old = buffers.getptr(p_id)) {
-		old->clear();
-	}
-	buffers.insert(p_id, next);
 	current = p_id;
-	GLES3::TextureStorage::system_fbo = next.framebuffer;
+	GLES3::TextureStorage::system_fbo = r_buffer.framebuffer;
 	return Size2i(width, height);
 }
 
