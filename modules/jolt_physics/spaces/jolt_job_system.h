@@ -93,6 +93,7 @@ class JoltJobSystem final : public JPH::JobSystemWithBarrier {
 
 public:
 	JoltJobSystem();
+	virtual ~JoltJobSystem() override;
 
 	void pre_step();
 	void post_step();
