@@ -2239,6 +2239,20 @@ void MaterialStorage::shader_free(RID p_rid) {
 	shader_owner.free(p_rid);
 }
 
+void MaterialStorage::free_sky_resources() {
+	// SkyShaderData releases its version through the scene's SkyRD, which dies before this storage.
+	for (const RID &rid : shader_owner.get_owned_list()) {
+		Shader *shader = get_shader(rid);
+		if (!shader || shader->type != SHADER_TYPE_SKY) {
+			continue;
+		}
+		while (!shader->owners.is_empty()) {
+			material_free((*shader->owners.begin())->self);
+		}
+		shader_free(rid);
+	}
+}
+
 void MaterialStorage::shader_set_code(RID p_shader, const String &p_code) {
 	Shader *shader = shader_owner.get_or_null(p_shader);
 	ERR_FAIL_NULL(shader);
