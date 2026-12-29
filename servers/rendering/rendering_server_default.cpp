@@ -271,6 +271,8 @@ void RenderingServerDefault::_finish() {
 	memdelete(RSG::rasterizer);
 	memdelete(RSG::scene);
 	memdelete(RSG::camera_attributes);
+	// A new compositor can compile internal shaders before _init() publishes its utilities.
+	RSG::utilities = nullptr;
 }
 
 void RenderingServerDefault::init() {
