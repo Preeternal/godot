@@ -127,13 +127,16 @@ static GDExtensionMethodBindPtr method(const char *p_name, GDExtensionInt p_hash
 }
 
 int main(int p_argc, char **p_argv) {
-	check(p_argc == 4, "usage: lifecycle_host <library> <project-directory> <reject|unstarted|stop|destroy|recreate|recover>");
+	check(p_argc == 4 || p_argc == 5, "usage: lifecycle_host <library> <project-directory> <reject|unstarted|stop|destroy|recreate|recover> [next-project]");
 	const bool reject = strcmp(p_argv[3], "reject") == 0;
 	const bool unstarted = strcmp(p_argv[3], "unstarted") == 0;
 	const bool stop = strcmp(p_argv[3], "stop") == 0;
 	const bool recreate = strcmp(p_argv[3], "recreate") == 0;
 	const bool recover = strcmp(p_argv[3], "recover") == 0;
-	check(reject || unstarted || stop || recreate || recover || strcmp(p_argv[3], "destroy") == 0, "unknown scenario");
+	const bool destroy_only = strcmp(p_argv[3], "destroy") == 0;
+	check(reject || unstarted || stop || recreate || recover || destroy_only, "unknown scenario");
+	const bool switch_project = p_argc == 5;
+	check(!switch_project || unstarted || destroy_only, "next-project requires unstarted or destroy");
 	void *library = dlopen(p_argv[1], RTLD_NOW | RTLD_LOCAL);
 	if (!library) {
 		fprintf(stderr, "%s\n", dlerror());
@@ -184,11 +187,14 @@ int main(int p_argc, char **p_argv) {
 	constexpr int recreate_cycles = 3;
 	LogContext logs[recreate_cycles];
 	int cycles = reject ? 0 : 1;
-	if (recreate || recover) {
+	if (recreate || recover || switch_project) {
 		cycles = recreate ? recreate_cycles : 2;
 	}
 	for (int cycle = 0; cycle < cycles; ++cycle) {
 		get_proc = nullptr;
+		if (switch_project && cycle == 1) {
+			args[3] = p_argv[4];
+		}
 		LogContext &log = logs[cycle];
 		const bool plain = (recreate && cycle == 1) || (recover && cycle == 0);
 		// Only the first engine should quit after its first frame.
@@ -221,7 +227,7 @@ int main(int p_argc, char **p_argv) {
 		ptrcall(iteration, instance, nullptr, &result);
 		check(result, "iteration before start");
 		ptrcall(stop_method, instance, nullptr, nullptr);
-		if (!unstarted && !(recover && cycle == 0)) {
+		if (cycle > 0 || (!unstarted && !recover)) {
 			auto start = method("start", 2240911060);
 			ptrcall(start, instance, nullptr, &result);
 			check(result, "start instance");
@@ -251,7 +257,7 @@ int main(int p_argc, char **p_argv) {
 		check_directory();
 		check(level == -1, "all initialized levels released");
 		check(!log.expected_message.load(), "expected lifecycle error delivered");
-		if (recreate || recover) {
+		if (cycles > 1) {
 			fprintf(stderr, "Completed cycle %d\n", cycle + 1);
 		}
 	}

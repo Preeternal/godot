@@ -37,7 +37,6 @@ AudioDriverDummy *AudioDriverDummy::singleton = nullptr;
 Error AudioDriverDummy::init() {
 	active.clear();
 	exit_thread.clear();
-	samples_in = nullptr;
 
 	if (mix_rate == -1) {
 		mix_rate = _get_configured_mix_rate();
@@ -142,7 +141,15 @@ void AudioDriverDummy::finish() {
 
 	if (samples_in) {
 		memdelete_arr(samples_in);
+		samples_in = nullptr;
 	}
+}
+
+void AudioDriverDummy::reset() {
+	mix_rate = -1;
+	speaker_mode = SPEAKER_MODE_STEREO;
+	use_threads = true;
+	reset_mix_time();
 }
 
 AudioDriverDummy::AudioDriverDummy() {

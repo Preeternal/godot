@@ -69,6 +69,7 @@ public:
 	virtual void lock() override;
 	virtual void unlock() override;
 	virtual void finish() override;
+	void reset();
 
 	void set_use_threads(bool p_use_threads);
 	void set_speaker_mode(SpeakerMode p_mode);

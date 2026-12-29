@@ -199,6 +199,8 @@ AudioDriver *AudioDriverManager::drivers[MAX_DRIVERS] = {
 int AudioDriverManager::driver_count = 1;
 
 void AudioDriverManager::reset() {
+	// The static driver outlives each LibGodot instance, even if setup stopped before audio init.
+	dummy_driver.reset();
 	for (AudioDriver *&driver : drivers) {
 		driver = nullptr;
 	}
