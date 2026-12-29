@@ -47,7 +47,8 @@ public:
 
 private:
 	static Mutex shader_mutex;
-	static RID shader_cache[5];
+	static constexpr int SHADER_COUNT = BLEND_MODE_PREMULTIPLIED_ALPHA + 1;
+	static RID shader_cache[SHADER_COUNT];
 	static void _update_shader(BlendMode p_blend);
 	mutable bool shader_set = false;
 

@@ -113,12 +113,13 @@ RID BlitMaterial::get_rid() const {
 }
 
 Mutex BlitMaterial::shader_mutex;
-RID BlitMaterial::shader_cache[5];
+RID BlitMaterial::shader_cache[SHADER_COUNT];
 
 void BlitMaterial::cleanup_shader() {
-	for (int i = 0; i < 5; i++) {
+	for (int i = 0; i < SHADER_COUNT; i++) {
 		if (shader_cache[i].is_valid()) {
 			RS::get_singleton()->free_rid(shader_cache[i]);
+			shader_cache[i] = RID();
 		}
 	}
 }

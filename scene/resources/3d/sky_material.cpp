@@ -293,6 +293,7 @@ void ProceduralSkyMaterial::cleanup_shader() {
 	for (int i = 0; i < 4; i++) {
 		if (shader_cache[i].is_valid()) {
 			RS::get_singleton()->free_rid(shader_cache[i]);
+			shader_cache[i] = RID();
 		}
 	}
 }
@@ -483,6 +484,7 @@ void PanoramaSkyMaterial::cleanup_shader() {
 	for (int i = 0; i < 2; i++) {
 		if (shader_cache[i].is_valid()) {
 			RS::get_singleton()->free_rid(shader_cache[i]);
+			shader_cache[i] = RID();
 		}
 	}
 }
@@ -725,6 +727,7 @@ void PhysicalSkyMaterial::cleanup_shader() {
 	for (int i = 0; i < 4; i++) {
 		if (shader_cache[i].is_valid()) {
 			RS::get_singleton()->free_rid(shader_cache[i]);
+			shader_cache[i] = RID();
 		}
 	}
 }

@@ -136,6 +136,7 @@ void FogMaterial::cleanup_shader() {
 	if (shader.is_valid()) {
 		ERR_FAIL_NULL(RenderingServer::get_singleton());
 		RS::get_singleton()->free_rid(shader);
+		shader = RID();
 	}
 }
 
