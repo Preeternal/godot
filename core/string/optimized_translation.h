@@ -43,19 +43,13 @@ class OptimizedTranslation : public Translation {
 	// `hash_table[hash(0, text)]` produces a `bucket_table` index or 0xFFFFFFFF if not found.
 	Vector<int> hash_table;
 
-	// Continuous `Bucket`s in a flat layout.
+	// Each bucket stores a count and a hash seed followed by four words per element.
 	Vector<int> bucket_table;
 
 	// Data for translated strings, UTF-8 encoded, either compressed or uncompressed.
 	Vector<uint8_t> strings;
 
 	struct Bucket {
-		// Number of `Elem` objects at `elem`.
-		int size;
-
-		// Use `hash(func, text)` to generate the unique `Elem::key` in this bucket.
-		uint32_t func;
-
 		struct Elem {
 			// Unique key for the text.
 			uint32_t key;
@@ -67,8 +61,17 @@ class OptimizedTranslation : public Translation {
 			uint32_t comp_size;
 			uint32_t uncomp_size;
 		};
+		static_assert(sizeof(Elem) == 4 * sizeof(int));
 
-		Elem elem[1];
+		int size;
+		uint32_t func;
+		const int *elements;
+
+		Elem get_element(int64_t p_index) const {
+			Elem elem;
+			memcpy(&elem, elements + 4 * p_index, sizeof(elem));
+			return elem;
+		}
 	};
 
 	_FORCE_INLINE_ uint32_t hash(uint32_t p_d, const char *p_str) const {
@@ -84,7 +87,7 @@ class OptimizedTranslation : public Translation {
 	}
 
 	// Helpers to guard against corrupted resources.
-	const Bucket *_get_bucket(uint32_t p_offset) const;
+	bool _get_bucket(uint32_t p_offset, Bucket &r_bucket) const;
 	String _get_string(const Bucket::Elem &p_elem) const;
 
 	virtual Vector<String> _get_message_list() const override;

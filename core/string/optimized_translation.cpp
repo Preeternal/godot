@@ -231,13 +231,15 @@ bool OptimizedTranslation::_get(const StringName &p_name, Variant &r_ret) const 
 	return true;
 }
 
-const OptimizedTranslation::Bucket *OptimizedTranslation::_get_bucket(uint32_t p_offset) const {
+bool OptimizedTranslation::_get_bucket(uint32_t p_offset, Bucket &r_bucket) const {
 	const uint64_t bucket_table_size = bucket_table.size();
-	ERR_FAIL_COND_V_MSG((uint64_t)p_offset + 2 > bucket_table_size, nullptr, "Invalid bucket offset, corrupt translation.");
+	ERR_FAIL_COND_V_MSG((uint64_t)p_offset + 2 > bucket_table_size, false, "Invalid bucket offset, corrupt translation.");
 
-	const Bucket *bucket = (const Bucket *)&bucket_table.ptr()[p_offset];
-	ERR_FAIL_COND_V_MSG(bucket->size < 0 || (uint64_t)p_offset + 2 + (uint64_t)bucket->size * 4 > bucket_table_size, nullptr, "Invalid bucket size, corrupt translation.");
-	return bucket;
+	const int *words = bucket_table.ptr() + p_offset;
+	const int count = words[0];
+	ERR_FAIL_COND_V_MSG(count < 0 || (uint64_t)p_offset + 2 + (uint64_t)count * 4 > bucket_table_size, false, "Invalid bucket size, corrupt translation.");
+	r_bucket = { count, (uint32_t)words[1], words + 2 };
+	return true;
 }
 
 String OptimizedTranslation::_get_string(const Bucket::Elem &p_elem) const {
@@ -278,27 +280,21 @@ StringName OptimizedTranslation::get_message(const StringName &p_src_text, const
 		return StringName(); //nothing
 	}
 
-	const Bucket *bucket = _get_bucket(p);
-	if (unlikely(!bucket)) {
+	Bucket bucket;
+	if (unlikely(!_get_bucket(p, bucket))) {
 		return StringName(); // Helper already prints an error.
 	}
 
-	h = hash(bucket->func, str.get_data());
+	h = hash(bucket.func, str.get_data());
 
-	int idx = -1;
-
-	for (int i = 0; i < bucket->size; i++) {
-		if (bucket->elem[i].key == h) {
-			idx = i;
-			break;
+	for (int i = 0; i < bucket.size; i++) {
+		const Bucket::Elem elem = bucket.get_element(i);
+		if (elem.key == h) {
+			return _get_string(elem);
 		}
 	}
 
-	if (idx == -1) {
-		return StringName();
-	}
-
-	return _get_string(bucket->elem[idx]);
+	return StringName();
 }
 
 Vector<String> OptimizedTranslation::get_translated_message_list() const {
@@ -310,12 +306,12 @@ Vector<String> OptimizedTranslation::get_translated_message_list() const {
 	for (int i = 0; i < hash_table.size(); i++) {
 		uint32_t p = htptr[i];
 		if (p != 0xFFFFFFFF) {
-			const Bucket *bucket = _get_bucket(p);
-			if (unlikely(!bucket)) {
+			Bucket bucket;
+			if (unlikely(!_get_bucket(p, bucket))) {
 				return Vector<String>(); // Helper already prints an error.
 			}
-			for (int j = 0; j < bucket->size; j++) {
-				msgs.push_back(_get_string(bucket->elem[j]));
+			for (int j = 0; j < bucket.size; j++) {
+				msgs.push_back(_get_string(bucket.get_element(j)));
 			}
 		}
 	}
