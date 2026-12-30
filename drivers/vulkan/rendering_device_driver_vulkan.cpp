@@ -3257,6 +3257,30 @@ RDD::CommandQueueID RenderingDeviceDriverVulkan::command_queue_create(CommandQue
 	return CommandQueueID(command_queue);
 }
 
+#ifdef ANDROID_ENABLED
+// Android's PresentOneSwapchain consumes all wait semaphores for each swap chain.
+// Our submission signals one semaphore per image, so present each pair just once.
+template <typename Present>
+static VkResult _present_android_swap_chains(Present p_present, VkQueue p_queue, const VkPresentInfoKHR &p_info) {
+	DEV_ASSERT(p_info.waitSemaphoreCount == p_info.swapchainCount);
+	VkPresentInfoKHR single = p_info;
+	single.waitSemaphoreCount = 1;
+	single.swapchainCount = 1;
+	VkResult result = VK_SUCCESS;
+	for (uint32_t i = 0; i < p_info.swapchainCount; i++) {
+		single.pWaitSemaphores = &p_info.pWaitSemaphores[i];
+		single.pSwapchains = &p_info.pSwapchains[i];
+		single.pImageIndices = &p_info.pImageIndices[i];
+		single.pResults = &p_info.pResults[i];
+		const VkResult err = p_present(p_queue, &single);
+		if (err < 0 && result == VK_SUCCESS) {
+			result = err;
+		}
+	}
+	return result;
+}
+#endif
+
 Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueueID p_cmd_queue, VectorView<SemaphoreID> p_wait_semaphores, VectorView<CommandBufferID> p_cmd_buffers, VectorView<SemaphoreID> p_cmd_semaphores, FenceID p_cmd_fence, VectorView<SwapChainID> p_swap_chains) {
 	DEV_ASSERT(p_cmd_queue.id != 0);
 
@@ -3385,17 +3409,25 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
 		present_info.pImageIndices = image_indices.ptr();
 		present_info.pResults = results.ptr();
 
-		device_queue.submit_mutex.lock();
+		auto queue_present = [this](VkQueue p_queue, const VkPresentInfoKHR *p_info) {
 #if defined(SWAPPY_FRAME_PACING_ENABLED)
-		if (swappy_frame_pacer_enable) {
-			err = SwappyVk_queuePresent(device_queue.queue, &present_info);
-		} else {
-			err = device_functions.QueuePresentKHR(device_queue.queue, &present_info);
-		}
-#else
-		err = device_functions.QueuePresentKHR(device_queue.queue, &present_info);
+			if (swappy_frame_pacer_enable) {
+				return SwappyVk_queuePresent(p_queue, p_info);
+			}
 #endif
+			return device_functions.QueuePresentKHR(p_queue, p_info);
+		};
 
+		device_queue.submit_mutex.lock();
+#ifdef ANDROID_ENABLED
+		// A separate present queue waits on a single shared semaphore instead.
+		if (p_cmd_buffers.size() > 0 && swapchains.size() > 1) {
+			err = _present_android_swap_chains(queue_present, device_queue.queue, present_info);
+		} else
+#endif
+		{
+			err = queue_present(device_queue.queue, &present_info);
+		}
 		device_queue.submit_mutex.unlock();
 
 		// Set the index to an invalid value. If any of the swap chains returned out of date, indicate it should be resized the next time it's acquired.

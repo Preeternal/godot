@@ -12,6 +12,7 @@ FIXTURE = r"""
 #define GLES3_ENABLED
 #define VULKAN_ENABLED
 #define memnew(T) new T
+#define DEV_ASSERT assert
 #include <algorithm>
 #include <vulkan/vulkan_core.h>
 #define CLAMP std::clamp
@@ -147,7 +148,33 @@ struct DisplayServerEmbeddedAndroid : DisplayServerEmbedded {
 """
 
 CHECKS = r"""
+static void check_present() {
+    VkSemaphore waits[] = { (VkSemaphore)11, (VkSemaphore)12 };
+    VkSwapchainKHR chains[] = { (VkSwapchainKHR)21, (VkSwapchainKHR)22 };
+    uint32_t indices[] = { 2, 0 };
+    VkResult results[2] = {};
+    VkPresentInfoKHR info{};
+    info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+    info.waitSemaphoreCount = info.swapchainCount = 2;
+    info.pWaitSemaphores = waits;
+    info.pSwapchains = chains;
+    info.pImageIndices = indices;
+    info.pResults = results;
+    unsigned calls = 0;
+    auto present = [&](VkQueue, const VkPresentInfoKHR *batch) -> VkResult {
+        const unsigned i = calls++;
+        assert(i < 2 && batch->swapchainCount == 1 && batch->waitSemaphoreCount == 1);
+        assert(*batch->pWaitSemaphores == waits[i] && *batch->pSwapchains == chains[i]);
+        assert(*batch->pImageIndices == indices[i] && batch->pResults == &results[i]);
+        *batch->pResults = i == 0 ? VK_ERROR_OUT_OF_DATE_KHR : VK_SUCCESS;
+        return *batch->pResults;
+    };
+    assert(_present_android_swap_chains(present, VK_NULL_HANDLE, info) == VK_ERROR_OUT_OF_DATE_KHR);
+    assert(calls == 2 && results[0] == VK_ERROR_OUT_OF_DATE_KHR && results[1] == VK_SUCCESS);
+}
+
 int main() {
+    check_present();
     assert((DisplayServerEmbeddedAndroid::_get_drivers() == Vector<String>{"opengl3", "vulkan"}));
     DisplayServerEmbeddedAndroid server;
     ANativeWindow main_window{11}, child{12};
@@ -243,6 +270,8 @@ def main() -> None:
     start = source.index("class RenderingContextDriverVulkanEmbeddedAndroid")
     methods = [source[start : source.index("\n};", start) + 3]]
     driver = (ROOT / "drivers/vulkan/rendering_device_driver_vulkan.cpp").read_text()
+    start = driver.rindex("template <", 0, driver.index("static VkResult _present_android_swap_chains("))
+    methods.append(driver[start : driver.index("\n}", start) + 2])
     start = driver.index("const VkExtent2D host_extent =")
     methods.extend([
         """
