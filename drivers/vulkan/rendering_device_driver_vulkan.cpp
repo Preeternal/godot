@@ -3765,6 +3765,14 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(CommandQueueID p_cmd_queue,
 	VkResult err = functions.GetPhysicalDeviceSurfaceCapabilitiesKHR(physical_device, surface->vk_surface, &surface_capabilities);
 	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE, vformat("Couldn't get Vulkan surface capabilities (VkResult error %d).", err));
 
+	// SurfaceControl can still report the previous extent after an embedded Android
+	// resize. Keep the host size separate from the rotated framebuffer dimensions.
+	const VkExtent2D host_extent = surface->host_extent;
+	if (host_extent.width && host_extent.height && surface_capabilities.currentExtent.width && surface_capabilities.currentExtent.height) {
+		surface_capabilities.currentExtent.width = CLAMP(host_extent.width, surface_capabilities.minImageExtent.width, surface_capabilities.maxImageExtent.width);
+		surface_capabilities.currentExtent.height = CLAMP(host_extent.height, surface_capabilities.minImageExtent.height, surface_capabilities.maxImageExtent.height);
+	}
+
 	// No swapchain yet, this is the first time we're creating it.
 	if (!swap_chain->vk_swapchain) {
 		if (surface_capabilities.currentExtent.width == 0xFFFFFFFF) {

@@ -12,6 +12,10 @@ FIXTURE = r"""
 #define GLES3_ENABLED
 #define VULKAN_ENABLED
 #define memnew(T) new T
+#include <algorithm>
+#include <vulkan/vulkan_core.h>
+#define CLAMP std::clamp
+#define SWAP std::swap
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -72,9 +76,11 @@ struct Surfaces : std::map<int, EGLSurface> {
 };
 constexpr int OK = 0;
 struct RenderingContextDriverVulkanAndroid {
+    struct Surface { VkExtent2D host_extent{}; uint32_t width = 0, height = 0; };
+    using SurfaceID = Surface *;
     struct WindowPlatformData { ANativeWindow *window; };
     std::map<int, ANativeWindow *> windows;
-    std::map<int, Size2i> sizes;
+    std::map<int, Surface> surfaces;
     std::map<int, int> modes;
     std::map<int, bool> screens;
     int window_create(int id, WindowPlatformData *data) {
@@ -82,11 +88,15 @@ struct RenderingContextDriverVulkanAndroid {
         assert(windows.emplace(id, data->window).second);
         return OK;
     }
-    void window_set_size(int id, int w, int h) { assert(windows.count(id)); sizes[id] = {w, h}; }
+    virtual void surface_set_size(SurfaceID surface, uint32_t w, uint32_t h) {
+        surface->width = w;
+        surface->height = h;
+    }
+    void window_set_size(int id, int w, int h) { assert(windows.count(id)); surface_set_size(&surfaces[id], w, h); }
     void window_set_vsync_mode(int id, int mode) { assert(windows.count(id)); modes[id] = mode; }
     void window_destroy(int id) {
         assert(!screens.count(id) && windows.erase(id));
-        sizes.erase(id);
+        surfaces.erase(id);
         modes.erase(id);
     }
 };
@@ -99,7 +109,8 @@ struct RenderingDevice {
         return OK;
     }
     int screen_create(int id) {
-        assert(driver->sizes.at(id) == Size2i(640, 480) && driver->modes.at(id) == 2);
+        const auto &surface = driver->surfaces.at(id);
+        assert(surface.width == 640 && surface.height == 480 && driver->modes.at(id) == 2);
         if (fail_create) return 1;
         assert(driver->screens.emplace(id, true).second);
         return OK;
@@ -180,7 +191,7 @@ int main() {
     assert(server.window_get_size(0) == Size2i(805, 1076));
     std::puts("LIBGODOT_EGL_DRAWABLE_OK");
 
-    RenderingContextDriverVulkanAndroid driver;
+    RenderingContextDriverVulkanEmbeddedAndroid driver;
     DisplayServerEmbeddedAndroid vk;
     vk.vulkan = &driver;
     ANativeWindow lost{0};
@@ -198,7 +209,22 @@ int main() {
     assert(vk._attach_window(4, {&child}, initial));
     assert(vk.device == device && driver.windows.at(4) == &child);
     assert(vk._resize_window(4, {805, 1076}) == Size2i(805, 1076));
-    assert(driver.sizes.at(4) == Size2i(805, 1076) && driver.sizes.at(0) == initial);
+    assert(swap_extent(&driver.surfaces.at(4), {640, 480}) == Size2i(805, 1076));
+    auto *main = &driver.surfaces.at(0);
+    assert(swap_extent(main, {640, 480}) == initial);
+    vk._resize_window(0, {1280, 2856});
+    assert(swap_extent(main, {1280, 2856}) == Size2i(1280, 2856));
+    vk._resize_window(0, {1040, 1920});
+    assert(swap_extent(main, {1280, 2856}) == Size2i(1040, 1920));
+    assert(swap_extent(main, {UINT32_MAX, UINT32_MAX}) == Size2i(1040, 1920));
+    for (int i = 0; i < 2; i++) {
+        assert(swap_extent(main, {1280, 2856}, VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR) == Size2i(1920, 1040));
+    }
+    assert(swap_extent(main, {0, 0}) == Size2i());
+    vk._resize_window(0, {8192, 1280});
+    assert(swap_extent(main, {1040, 1920}) == Size2i(4096, 1280));
+    RenderingContextDriverVulkanAndroid::Surface standalone;
+    assert(swap_extent(&standalone, {1280, 2856}) == Size2i(1280, 2856));
     device->fail_free = true;
     assert(!vk._detach_window(4) && driver.windows.count(4) && driver.screens.count(4));
     device->fail_free = false;
@@ -214,7 +240,24 @@ int main() {
 
 def main() -> None:
     source = (ROOT / "platform/android/display_server_embedded_android.cpp").read_text()
-    methods = []
+    start = source.index("class RenderingContextDriverVulkanEmbeddedAndroid")
+    methods = [source[start : source.index("\n};", start) + 3]]
+    driver = (ROOT / "drivers/vulkan/rendering_device_driver_vulkan.cpp").read_text()
+    start = driver.index("const VkExtent2D host_extent =")
+    methods.extend([
+        """
+        Size2i swap_extent(RenderingContextDriverVulkanAndroid::Surface *surface, VkExtent2D current,
+                VkSurfaceTransformFlagBitsKHR transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) {
+            VkSurfaceCapabilitiesKHR surface_capabilities{};
+            surface_capabilities.currentExtent = current;
+            surface_capabilities.minImageExtent = {1, 1};
+            surface_capabilities.maxImageExtent = {4096, 4096};
+            surface_capabilities.currentTransform = transform;
+            struct SwapChain { VkSwapchainKHR vk_swapchain; } chain{}, *swap_chain = &chain;
+        """,
+        driver[start : driver.index("if (surface->width == 0", start)],
+        "return Size2i(extent.width, extent.height); }",
+    ])
     for name in (
         "_get_drivers",
         "_get_surface_size",
@@ -231,7 +274,21 @@ def main() -> None:
         binary = Path(directory) / "drawables"
         compiler = shlex.split(os.environ.get("CXX", "c++"))
         subprocess.run(
-            [*compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-UNDEBUG", "-x", "c++", "-", "-o", binary],
+            [
+                *compiler,
+                "-I",
+                ROOT / "thirdparty/vulkan/include",
+                "-std=c++17",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-UNDEBUG",
+                "-x",
+                "c++",
+                "-",
+                "-o",
+                binary,
+            ],
             input="\n".join([FIXTURE, *methods, CHECKS]),
             text=True,
             check=True,

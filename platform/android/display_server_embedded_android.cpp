@@ -48,6 +48,17 @@
 #include <GLES3/gl3.h>
 #endif
 
+#ifdef VULKAN_ENABLED
+class RenderingContextDriverVulkanEmbeddedAndroid final : public RenderingContextDriverVulkanAndroid {
+public:
+	void surface_set_size(SurfaceID p_surface, uint32_t p_width, uint32_t p_height) override {
+		RenderingContextDriverVulkanAndroid::surface_set_size(p_surface, p_width, p_height);
+		Surface *surface = (Surface *)p_surface;
+		surface->host_extent = { p_width, p_height };
+	}
+};
+#endif
+
 void DisplayServerEmbeddedAndroid::register_driver() {
 	DisplayServer::register_create_function("embedded", _create, _get_drivers);
 }
@@ -77,7 +88,7 @@ DisplayServer *DisplayServerEmbeddedAndroid::_create(const String &p_driver, Dis
 #ifdef VULKAN_ENABLED
 	if (p_driver == "vulkan") {
 		server->vsync = p_vsync_mode;
-		server->vulkan = memnew(RenderingContextDriverVulkanAndroid);
+		server->vulkan = memnew(RenderingContextDriverVulkanEmbeddedAndroid);
 		r_error = server->vulkan->initialize();
 		if (r_error == OK) {
 			r_error = server->initialize();
