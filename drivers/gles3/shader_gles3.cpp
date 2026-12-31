@@ -586,10 +586,11 @@ bool ShaderGLES3::_load_from_cache(Version *p_version) {
 	int cache_variant_count = static_cast<int>(f->get_32());
 	ERR_FAIL_COND_V_MSG(cache_variant_count != variant_count, false, "shader cache variant count mismatch, expected " + itos(variant_count) + " got " + itos(cache_variant_count)); //should not happen but check
 
-	LocalVector<AHashMap<uint64_t, Version::Specialization>> variants;
+	// Register each program before linking so _clear_version() can also release a partial cache load.
+	p_version->variants.resize(cache_variant_count);
 	for (int i = 0; i < cache_variant_count; i++) {
 		uint32_t cache_specialization_count = f->get_32();
-		AHashMap<uint64_t, Version::Specialization> variant;
+		AHashMap<uint64_t, Version::Specialization> &variant = p_version->variants[i];
 		for (uint32_t j = 0; j < cache_specialization_count; j++) {
 			uint64_t specialization_key = f->get_64();
 			uint32_t variant_size = f->get_32();
@@ -604,8 +605,8 @@ bool ShaderGLES3::_load_from_cache(Version *p_version) {
 
 			ERR_FAIL_COND_V(br != variant_size, false);
 
-			Version::Specialization specialization;
-
+			Version::Specialization &specialization = variant[specialization_key];
+			ERR_FAIL_COND_V(specialization.id != 0, false);
 			specialization.id = glCreateProgram();
 			if (feedback_count) {
 				Vector<const char *> feedback;
@@ -632,12 +633,8 @@ bool ShaderGLES3::_load_from_cache(Version *p_version) {
 			_get_uniform_locations(specialization, p_version);
 
 			specialization.ok = true;
-
-			variant.insert(specialization_key, specialization);
 		}
-		variants.push_back(std::move(variant));
 	}
-	p_version->variants = variants;
 
 	return true;
 #endif // WEB_ENABLED
@@ -703,8 +700,12 @@ void ShaderGLES3::_clear_version(Version *p_version) {
 	for (int i = 0; i < variant_count; i++) {
 		for (KeyValue<uint64_t, Version::Specialization> &kv : p_version->variants[i]) {
 			if (kv.value.id != 0) {
-				glDeleteShader(kv.value.vert_id);
-				glDeleteShader(kv.value.frag_id);
+				if (kv.value.vert_id != 0) {
+					glDeleteShader(kv.value.vert_id);
+				}
+				if (kv.value.frag_id != 0) {
+					glDeleteShader(kv.value.frag_id);
+				}
 				glDeleteProgram(kv.value.id);
 			}
 		}
@@ -716,8 +717,11 @@ void ShaderGLES3::_clear_version(Version *p_version) {
 void ShaderGLES3::_initialize_version(Version *p_version) {
 	ERR_FAIL_COND(p_version->variants.size() > 0);
 	bool use_cache = shader_cache_dir_valid && !(feedback_count > 0 && GLES3::Config::get_singleton()->disable_transform_feedback_shader_cache);
-	if (use_cache && _load_from_cache(p_version)) {
-		return;
+	if (use_cache) {
+		if (_load_from_cache(p_version)) {
+			return;
+		}
+		_clear_version(p_version);
 	}
 	p_version->variants.reserve(variant_count);
 	for (int i = 0; i < variant_count; i++) {
