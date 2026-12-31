@@ -3,9 +3,14 @@ from misc.utility.scons_hints import *
 
 Import("env")
 
+gles3_start = len(env.drivers_sources)
 env.add_source_files(env.drivers_sources, "*.cpp")
 
 SConscript("shaders/SCsub")
 SConscript("storage/SCsub")
 SConscript("effects/SCsub")
 SConscript("environment/SCsub")
+
+# Generated shader headers can hide the inline ShaderGLES3 calls from the
+# dependency scanner. Invalidate their callers when the base header changes.
+env.Depends(env.drivers_sources[gles3_start:], "shader_gles3.h")
