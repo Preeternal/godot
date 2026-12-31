@@ -1,7 +1,25 @@
 extends Node
 
+var script_probe: RefCounted
+
 
 func _ready() -> void:
+	# Keep the last reference on the scene until shutdown, including direct destroy.
+	var script := GDScript.new()
+	script.source_code = """extends RefCounted
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		print("LIBGODOT_SCRIPT_PREDELETE")
+"""
+	if script.reload() != OK:
+		push_error("Could not compile the lifecycle script")
+		return
+	script_probe = script.new()
+	if script_probe == null or script_probe.get_script() != script:
+		push_error("Could not attach the lifecycle script")
+		return
+
 	# A stale parser RID can silently produce empty geometry on the next run.
 	var polygon := Polygon2D.new()
 	polygon.polygon = PackedVector2Array([Vector2.ZERO, Vector2(100, 0), Vector2(0, 100)])

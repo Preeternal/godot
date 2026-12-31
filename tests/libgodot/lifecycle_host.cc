@@ -53,6 +53,8 @@ static_assert(std::is_same_v<decltype(&libgodot_create_godot_instance_with_logge
 struct LogContext {
 	std::atomic<const char *> expected_message{ nullptr };
 	std::atomic<bool> scene_ready{ false };
+	std::atomic<bool> script_predelete{ false };
+	bool expect_script = false;
 };
 
 static GDExtensionInterfaceGetProcAddress get_proc = nullptr;
@@ -76,6 +78,11 @@ static void initialize_level(void *, GDExtensionInitializationLevel p_level) {
 
 static void deinitialize_level(void *, GDExtensionInitializationLevel p_level) {
 	check(int(p_level) == level, "deinitialize only active levels in reverse order");
+	// The scene owns the last reference. Check it before GDScript shuts down at SERVERS.
+	LogContext *log = active_log.load();
+	if (p_level == GDEXTENSION_INITIALIZATION_SCENE && log && log->expect_script) {
+		check(log->script_predelete.load(), "script did not reach predelete before scene deinitialization");
+	}
 	--level;
 }
 
@@ -93,6 +100,9 @@ static void log_message(LogCallbackData p_data, const char *p_message, bool p_er
 	check(log && p_data == log && p_message, "log callback outside its instance lifetime or invalid context");
 	if (!p_error && strstr(p_message, "LIBGODOT_SCENE_READY")) {
 		log->scene_ready = true;
+	}
+	if (!p_error && strstr(p_message, "LIBGODOT_SCRIPT_PREDELETE")) {
+		check(!log->script_predelete.exchange(true), "duplicate script predelete");
 	}
 	const char *expected = log->expected_message.load();
 	if (p_error && strstr(p_message, "ERROR:")) {
@@ -196,6 +206,7 @@ int main(int p_argc, char **p_argv) {
 			args[3] = p_argv[4];
 		}
 		LogContext &log = logs[cycle];
+		log.expect_script = recreate;
 		const bool plain = (recreate && cycle == 1) || (recover && cycle == 0);
 		// Only the first engine should quit after its first frame.
 		const bool quit_after_frame = recreate && cycle == 0;
@@ -237,6 +248,7 @@ int main(int p_argc, char **p_argv) {
 			check(bool(result) == quit_after_frame, "quit flag belongs to the current instance");
 			if (!plain) {
 				check(log.scene_ready.load(), "fixture completed its checks in this instance");
+				check(!log.script_predelete.load(), "script released before shutdown");
 			}
 			if (stop || (recreate && cycle < cycles - 1)) {
 				ptrcall(stop_method, instance, nullptr, nullptr);
