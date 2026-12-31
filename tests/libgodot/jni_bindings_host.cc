@@ -51,6 +51,14 @@ int main() {
 
 	jstring text = env->NewStringUTF("Godot");
 	check(text, "create receiver");
+	check(!jni_get_optional_method(env, text, "hasPermission", "(Ljava/lang/String;)Z") && !env->ExceptionCheck(), "allow hosts without permission checks");
+	jmethodID equals = jni_get_optional_method(env, text, "equalsIgnoreCase", "(Ljava/lang/String;)Z");
+	check(equals && !env->ExceptionCheck(), "resolve optional boolean check");
+	const jboolean granted = env->CallBooleanMethod(text, equals, text);
+	check(!env->ExceptionCheck() && granted == JNI_TRUE, "read optional boolean result");
+	const jboolean denied = env->CallBooleanMethod(text, equals, static_cast<jstring>(nullptr));
+	check(!env->ExceptionCheck() && denied == JNI_FALSE, "reject a false boolean result");
+
 	jmethodID length = nullptr;
 	jmethodID missing = nullptr;
 	jmethodID skipped = nullptr;

@@ -78,6 +78,22 @@ jobject GodotIOJavaWrapper::get_instance() {
 	return godot_io_instance;
 }
 
+bool GodotIOJavaWrapper::has_permission(const String &p_name) const {
+	JNIEnv *env = get_jni_env();
+	ERR_FAIL_NULL_V(env, false);
+	jmethodID method = jni_get_optional_method(env, godot_io_instance, "hasPermission", "(Ljava/lang/String;)Z");
+	if (!method) {
+		return false;
+	}
+	jstring name = env->NewStringUTF(p_name.utf8().get_data());
+	if (!name) {
+		return false;
+	}
+	jboolean granted = env->CallBooleanMethod(godot_io_instance, method, name);
+	env->DeleteLocalRef(name);
+	return !env->ExceptionCheck() && granted == JNI_TRUE;
+}
+
 Error GodotIOJavaWrapper::open_uri(const String &p_uri) {
 	if (_open_URI) {
 		JNIEnv *env = get_jni_env();

@@ -40,6 +40,27 @@ struct JNIMethodBinding {
 	const char *signature;
 };
 
+// Older embedded hosts may omit optional callbacks. Preserve all other JNI failures.
+inline jmethodID jni_get_optional_method(JNIEnv *p_env, jobject p_instance, const char *p_name, const char *p_signature) {
+	jclass cls = p_env->GetObjectClass(p_instance);
+	if (!cls) {
+		return nullptr;
+	}
+	jmethodID method = p_env->GetMethodID(cls, p_name, p_signature);
+	p_env->DeleteLocalRef(cls);
+	if (!method && p_env->ExceptionCheck()) {
+		jthrowable error = p_env->ExceptionOccurred();
+		p_env->ExceptionClear();
+		jclass missing = p_env->FindClass("java/lang/NoSuchMethodError");
+		if (missing && !p_env->IsInstanceOf(error, missing)) {
+			p_env->Throw(error);
+		}
+		p_env->DeleteLocalRef(missing);
+		p_env->DeleteLocalRef(error);
+	}
+	return method;
+}
+
 // Keep only the receiver alive. Its class is needed locally during lookup.
 // Return with the original Java exception pending on a missing method.
 inline jobject jni_bind_methods(JNIEnv *p_env, jobject p_instance, std::initializer_list<JNIMethodBinding> p_methods) {

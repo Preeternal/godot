@@ -67,6 +67,7 @@ public:
 
 	jobject get_instance();
 
+	bool has_permission(const String &p_name) const;
 	Error open_uri(const String &p_uri);
 	String get_cache_dir();
 	String get_temp_dir();

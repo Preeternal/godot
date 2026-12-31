@@ -182,7 +182,11 @@ GodotIOJavaWrapper *OS_Android::get_godot_io_java() {
 }
 
 bool OS_Android::request_permission(const String &p_name) {
-	return godot_java && godot_java->request_permission(p_name);
+	if (godot_java) {
+		return godot_java->request_permission(p_name);
+	}
+	// Embedded hosts own the permission dialog. Only accept an existing grant.
+	return godot_io_java && godot_io_java->has_permission(p_name);
 }
 
 bool OS_Android::request_permissions() {
