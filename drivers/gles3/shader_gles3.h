@@ -76,7 +76,6 @@ private:
 
 	// A version is a high-level construct which is a combination of built-in and user-defined shader code, Each user-created Shader makes one version
 	// Variants use #ifdefs to toggle behavior on and off to change behavior of the shader
-	// All variants are compiled each time a new version is created
 	// Specializations use #ifdefs to toggle behavior on and off for performance, on supporting hardware, they will compile a version with everything enabled, and then compile more copies to improve performance
 	// Use specializations to enable and disabled advanced features, use variants to toggle behavior when different data may be used (e.g. using a samplerArray vs a sampler, or doing a depth prepass vs a color pass)
 	struct Version {
@@ -109,7 +108,7 @@ private:
 	void _compile_specialization(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization);
 
 	void _clear_version(Version *p_version);
-	void _initialize_version(Version *p_version);
+	void _initialize_version(Version *p_version, bool p_precompile);
 
 	RID_Owner<Version, true> version_owner;
 
@@ -189,7 +188,7 @@ protected:
 		ERR_FAIL_NULL_V(version, false);
 
 		if (version->variants.is_empty()) {
-			_initialize_version(version); //may lack initialization
+			_initialize_version(version, false);
 		}
 
 		Version::Specialization *spec = version->variants[p_variant].getptr(p_specialization);

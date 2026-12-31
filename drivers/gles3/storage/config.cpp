@@ -103,6 +103,10 @@ Config::Config() {
 		float_texture_linear_supported = extensions.has("GL_OES_texture_float_linear");
 #ifdef WEB_ENABLED
 		etc2_supported = extensions.has("WEBGL_compressed_texture_etc");
+#elif defined(IOS_SIMULATOR) && defined(ANGLE_ENABLED)
+		// ANGLE Metal advertises ETC2 but can overread ETC2/EAC mip levels on the simulator.
+		// Use the image loader's software decoder before uploading to this backend.
+		etc2_supported = OS::get_singleton()->get_current_rendering_driver_name() != "opengl3_angle";
 #else
 		etc2_supported = true;
 #endif

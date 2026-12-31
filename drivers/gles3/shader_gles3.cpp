@@ -714,7 +714,7 @@ void ShaderGLES3::_clear_version(Version *p_version) {
 	p_version->variants.clear();
 }
 
-void ShaderGLES3::_initialize_version(Version *p_version) {
+void ShaderGLES3::_initialize_version(Version *p_version, bool p_precompile) {
 	ERR_FAIL_COND(p_version->variants.size() > 0);
 	bool use_cache = shader_cache_dir_valid && !(feedback_count > 0 && GLES3::Config::get_singleton()->disable_transform_feedback_shader_cache);
 	if (use_cache) {
@@ -723,9 +723,15 @@ void ShaderGLES3::_initialize_version(Version *p_version) {
 		}
 		_clear_version(p_version);
 	}
-	p_version->variants.reserve(variant_count);
+	p_version->variants.resize(variant_count);
+#ifdef ANDROID_ENABLED
+	// On first bind, linking every unused pass can stall the GL driver for seconds.
+	// _version_bind_shader compiles the requested specialization on demand.
+	if (!p_precompile && !feedback_count) {
+		return;
+	}
+#endif
 	for (int i = 0; i < variant_count; i++) {
-		p_version->variants.push_back(AHashMap<uint64_t, Version::Specialization>());
 		Version::Specialization spec;
 		_compile_specialization(spec, i, p_version, specialization_default_mask);
 		p_version->variants[i].insert(specialization_default_mask, spec);
@@ -756,7 +762,7 @@ void ShaderGLES3::version_set_code(RID p_version, const HashMap<String, String> 
 	}
 
 	if (p_initialize) {
-		_initialize_version(version);
+		_initialize_version(version, true);
 	}
 }
 

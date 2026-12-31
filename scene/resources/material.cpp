@@ -656,6 +656,18 @@ void BaseMaterial3D::finish_shaders() {
 	shader_names = nullptr;
 }
 
+// Caller holds shader_map_mutex. Each retained key owns one reference.
+void BaseMaterial3D::_release_shader(const MaterialKey &p_key) {
+	if (p_key.invalid_key) {
+		return;
+	}
+	ShaderData &data = shader_map.get(p_key);
+	if (--data.users == 0) {
+		RS::get_singleton()->free_rid(data.shader);
+		shader_map.erase(p_key);
+	}
+}
+
 void BaseMaterial3D::_update_shader() {
 	if (!_is_initialized()) {
 		_mark_ready();
@@ -668,24 +680,25 @@ void BaseMaterial3D::_update_shader() {
 
 	{
 		MutexLock lock(shader_map_mutex);
-		ShaderData *v = shader_map.getptr(current_key);
+		// Keep the other pass alive when a fade toggles transparency. Releasing
+		// its last reference also discards the renderer's compiled pipelines.
+		// Acquire first in case mk is the previous key's last reference.
+		ShaderData *v = shader_map.getptr(mk);
 		if (v) {
-			v->users--;
-			if (v->users == 0) {
-				// Deallocate shader which is no longer in use.
-				shader_rid = RID();
-				RS::get_singleton()->free_rid(v->shader);
-				shader_map.erase(current_key);
-			}
-		}
-
-		current_key = mk;
-
-		v = shader_map.getptr(mk);
-		if (v) {
-			shader_rid = v->shader;
 			v->users++;
-
+		}
+		_release_shader(previous_key);
+		MaterialKey alternate = current_key;
+		alternate.transparency = mk.transparency;
+		if (alternate == mk) {
+			previous_key = current_key;
+		} else {
+			_release_shader(current_key);
+			previous_key.invalid_key = 1;
+		}
+		current_key = mk;
+		shader_rid = v ? v->shader : RID();
+		if (v) {
 			if (_get_material().is_valid()) {
 				RS::get_singleton()->material_set_shader(_get_material(), shader_rid);
 			}
@@ -4034,6 +4047,7 @@ BaseMaterial3D::BaseMaterial3D(bool p_orm) :
 	flags[FLAG_USE_TEXTURE_REPEAT] = true;
 
 	current_key.invalid_key = 1;
+	previous_key.invalid_key = 1;
 }
 
 BaseMaterial3D::~BaseMaterial3D() {
@@ -4041,14 +4055,8 @@ BaseMaterial3D::~BaseMaterial3D() {
 
 	{
 		MutexLock lock(shader_map_mutex);
-		if (shader_map.has(current_key)) {
-			shader_map[current_key].users--;
-			if (shader_map[current_key].users == 0) {
-				// Deallocate shader which is no longer in use.
-				RS::get_singleton()->free_rid(shader_map[current_key].shader);
-				shader_map.erase(current_key);
-			}
-		}
+		_release_shader(current_key);
+		_release_shader(previous_key);
 	}
 
 	if (_get_material().is_valid()) {

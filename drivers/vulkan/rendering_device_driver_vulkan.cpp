@@ -750,6 +750,9 @@ void RenderingDeviceDriverVulkan::_check_driver_workarounds(const VkPhysicalDevi
 	}
 
 	if (p_driver_properties != nullptr) {
+#ifdef ANDROID_ENABLED
+		gfxstream_llvmpipe = p_driver_properties->driverID == VK_DRIVER_ID_MESA_LLVMPIPE && strcmp(p_driver_properties->driverName, "gfxstream") == 0;
+#endif
 		// Workaround for Adreno drivers where ubershaders with a lot of constant literals crash the compiler.
 		driver_workarounds.disable_ubershaders =
 				p_device_properties.vendorID == RenderingContextDriver::Vendor::VENDOR_QUALCOMM &&
@@ -1538,6 +1541,34 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
 		VkResult err = vkCreateDevice(physical_device, &create_info, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_DEVICE), &vk_device);
 		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE, vformat("Couldn't create Vulkan device (VkResult error %d).", err));
 	}
+
+#ifdef ANDROID_ENABLED
+	// Gfxstream can report ETC2 support even for formats it cannot create.
+	// Test one block without allocating image memory before advertising the feature.
+	if (gfxstream_llvmpipe && requested_device_features.textureCompressionETC2) {
+		VkImageCreateInfo info = {};
+		info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+		info.imageType = VK_IMAGE_TYPE_2D;
+		info.format = VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK;
+		info.extent = { 4, 4, 1 };
+		info.mipLevels = 1;
+		info.arrayLayers = 1;
+		info.samples = VK_SAMPLE_COUNT_1_BIT;
+		info.tiling = VK_IMAGE_TILING_OPTIMAL;
+		info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+		VkImage image = VK_NULL_HANDLE;
+		const VkAllocationCallbacks *callbacks = VKC::get_allocation_callbacks(VK_OBJECT_TYPE_IMAGE);
+		VkResult result = vkCreateImage(vk_device, &info, callbacks, &image);
+		if (result == VK_SUCCESS) {
+			vkDestroyImage(vk_device, image, callbacks);
+		} else if (result == VK_ERROR_FORMAT_NOT_SUPPORTED || result == VK_ERROR_VALIDATION_FAILED_EXT) {
+			etc2_image_creation_failed = true;
+			WARN_PRINT(vformat("Vulkan rejected an ETC2 image (VkResult %d). Decoding ETC2/EAC textures on the CPU.", result));
+		} else {
+			ERR_FAIL_V_MSG(ERR_CANT_CREATE, vformat("Failed to check ETC2 support (VkResult %d).", result));
+		}
+	}
+#endif
 
 	for (uint32_t i = 0; i < queue_families.size(); i++) {
 		for (uint32_t j = 0; j < queue_families[i].size(); j++) {
@@ -2774,6 +2805,11 @@ Vector<uint8_t> RenderingDeviceDriverVulkan::texture_get_data(TextureID p_textur
 }
 
 BitField<RDD::TextureUsageBits> RenderingDeviceDriverVulkan::texture_get_usages_supported_by_format(DataFormat p_format, bool p_cpu_readable) {
+#ifdef ANDROID_ENABLED
+	if ((!requested_device_features.textureCompressionETC2 || etc2_image_creation_failed) && p_format >= DATA_FORMAT_ETC2_R8G8B8_UNORM_BLOCK && p_format <= DATA_FORMAT_EAC_R11G11_SNORM_BLOCK) {
+		return 0;
+	}
+#endif
 	if (p_format >= DATA_FORMAT_ASTC_4x4_SFLOAT_BLOCK && p_format <= DATA_FORMAT_ASTC_12x12_SFLOAT_BLOCK && !enabled_device_extension_names.has(VK_EXT_TEXTURE_COMPRESSION_ASTC_HDR_EXTENSION_NAME)) {
 		// Formats that were introduced later with extensions must not reach vkGetPhysicalDeviceFormatProperties if the extension isn't available. This means it's not supported.
 		return 0;
@@ -7290,6 +7326,12 @@ void RenderingDeviceDriverVulkan::end_segment() {
 /**************/
 
 void RenderingDeviceDriverVulkan::set_object_name(ObjectType p_type, ID p_driver_id, const String &p_name) {
+#ifdef ANDROID_ENABLED
+	// Ranchu crashes in vk_common_SetDebugUtilsObjectNameEXT on non-dispatchable handles.
+	if (gfxstream_llvmpipe) {
+		return;
+	}
+#endif
 	switch (p_type) {
 		case OBJECT_TYPE_TEXTURE: {
 			const TextureInfo *tex_info = (const TextureInfo *)p_driver_id.id;
