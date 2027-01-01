@@ -91,7 +91,14 @@ DisplayServer *DisplayServerEmbeddedIOSANGLE::create(Error &r_error) {
 }
 
 bool DisplayServerEmbeddedIOSANGLE::_initialize_egl() {
-	const EGLAttrib attributes[] = { EGL_PLATFORM_ANGLE_TYPE_ANGLE, EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE, EGL_NONE };
+	// Without runtime sampler comparison, ANGLE Metal on the iOS Simulator
+	// returns zero even for lit texels in a sampler2DShadow.
+	static const char *const features[] = { "allowRuntimeSamplerCompareMode", nullptr };
+	const EGLAttrib attributes[] = {
+		EGL_PLATFORM_ANGLE_TYPE_ANGLE, EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE,
+		EGL_FEATURE_OVERRIDES_ENABLED_ANGLE, reinterpret_cast<EGLAttrib>(features),
+		EGL_NONE
+	};
 	EGLDisplay candidate = eglGetPlatformDisplay(EGL_PLATFORM_ANGLE_ANGLE, nullptr, attributes);
 	ERR_FAIL_COND_V(candidate == EGL_NO_DISPLAY || !eglInitialize(candidate, nullptr, nullptr), false);
 	display = candidate;
