@@ -562,8 +562,9 @@ public:
 		}
 	} blit;
 
-	_FORCE_INLINE_ MTL::CommandBuffer *get_command_buffer() const {
-		return commandBuffer.get();
+	_FORCE_INLINE_ MTL::CommandBuffer *get_command_buffer() {
+		// Even an empty frame needs a native command buffer to signal its fence.
+		return command_buffer();
 	}
 
 	void _begin() override;
