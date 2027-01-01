@@ -280,12 +280,8 @@ RasterizerGLES3::RasterizerGLES3() {
 	// the members of this instance are initialized, so this just makes debugging harder.  It should either crash here intentionally,
 	// or we need to actually test for this situation before constructing this.
 	ERR_FAIL_COND_MSG(!glad_loaded, "Error initializing GLAD.");
-#endif // GLAD_ENABLED
 
-#ifdef GL_DEBUG_CALLBACK
-	// Setup OpenGL debug callback, via DebugMessageCallbackARB (GLAD or EGL).
-
-#ifdef GLAD_ENABLED
+	// Set up the desktop OpenGL debug callback.
 	if (RasterizerUtilGLES3::is_gles_over_gl()) {
 		if (OS::get_singleton()->is_stdout_verbose()) {
 			if (GLAD_GL_ARB_debug_output) {
@@ -311,28 +307,6 @@ RasterizerGLES3::RasterizerGLES3() {
 	}
 #endif // GL_API_ENABLED
 #endif // GLAD_ENABLED
-
-#if defined(EGL_ENABLED) || defined(ANDROID_ENABLED)
-#ifdef GLES_API_ENABLED
-	if (!RasterizerUtilGLES3::is_gles_over_gl()) {
-		if (OS::get_singleton()->is_stdout_verbose()) {
-			DebugMessageCallbackARB callback = (DebugMessageCallbackARB)eglGetProcAddress("glDebugMessageCallback");
-			if (!callback) {
-				callback = (DebugMessageCallbackARB)eglGetProcAddress("glDebugMessageCallbackKHR");
-			}
-
-			if (callback) {
-				print_line("godot: ENABLING GL DEBUG");
-				glEnable(_EXT_DEBUG_OUTPUT_SYNCHRONOUS_ARB);
-				callback((DEBUGPROCARB)_gl_debug_print, nullptr);
-				glEnable(_EXT_DEBUG_OUTPUT);
-			}
-		}
-	}
-#endif // GLES_API_ENABLED
-#endif // EGL_ENABLED || ANDROID_ENABLED
-
-#endif // GL_DEBUG_CALLBACK
 
 	{
 		// Setup shader cache.
@@ -368,6 +342,32 @@ RasterizerGLES3::RasterizerGLES3() {
 
 	// OpenGL needs to be initialized before initializing the Rasterizers
 	config = memnew(GLES3::Config);
+
+#if defined(GLES_API_ENABLED) && (defined(EGL_ENABLED) || defined(ANDROID_ENABLED))
+	if (!RasterizerUtilGLES3::is_gles_over_gl() && OS::get_singleton()->is_stdout_verbose()) {
+		// EGL can return non-null stubs even when the current context lacks debug output.
+		GLint major = 0;
+		GLint minor = 0;
+		glGetIntegerv(GL_MAJOR_VERSION, &major);
+		glGetIntegerv(GL_MINOR_VERSION, &minor);
+
+		DebugMessageCallbackARB callback = nullptr;
+		if (major > 3 || (major == 3 && minor >= 2)) {
+			callback = (DebugMessageCallbackARB)eglGetProcAddress("glDebugMessageCallback");
+		}
+		if (!callback && config->extensions.has("GL_KHR_debug")) {
+			callback = (DebugMessageCallbackARB)eglGetProcAddress("glDebugMessageCallbackKHR");
+		}
+
+		if (callback) {
+			print_line("godot: ENABLING GL DEBUG");
+			glEnable(_EXT_DEBUG_OUTPUT_SYNCHRONOUS_ARB);
+			callback((DEBUGPROCARB)_gl_debug_print, nullptr);
+			glEnable(_EXT_DEBUG_OUTPUT);
+		}
+	}
+#endif
+
 	utilities = memnew(GLES3::Utilities);
 	texture_storage = memnew(GLES3::TextureStorage);
 	material_storage = memnew(GLES3::MaterialStorage);
