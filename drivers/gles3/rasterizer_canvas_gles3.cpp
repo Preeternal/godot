@@ -2901,13 +2901,16 @@ RasterizerCanvasGLES3::~RasterizerCanvasGLES3() {
 	material_storage->shader_free(default_canvas_group_shader);
 	material_storage->material_free(default_clip_children_material);
 	material_storage->shader_free(default_clip_children_shader);
-	singleton = nullptr;
+
+	glDeleteVertexArrays(1, &data.canvas_quad_array);
+	glDeleteVertexArrays(1, &data.indexed_quad_array);
+	glDeleteVertexArrays(1, &data.particle_quad_array);
 
 	glDeleteBuffers(1, &data.canvas_quad_vertices);
-	glDeleteVertexArrays(1, &data.canvas_quad_array);
-
-	glDeleteBuffers(1, &data.canvas_quad_vertices);
-	glDeleteVertexArrays(1, &data.canvas_quad_array);
+	glDeleteBuffers(1, &data.indexed_quad_buffer);
+	glDeleteBuffers(1, &data.particle_quad_vertices);
+	glDeleteBuffers(1, &data.ninepatch_vertices);
+	glDeleteBuffers(1, &data.ninepatch_elements);
 
 	GLES3::TextureStorage::get_singleton()->canvas_texture_free(default_canvas_texture);
 	memdelete_arr(state.instance_data_array);
